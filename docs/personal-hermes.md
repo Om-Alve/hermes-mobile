@@ -16,6 +16,8 @@ Hermes opens your last conversation. Tap the back arrow or swipe back to see **B
 
 Tap **+** in the Bots list to create a bot. Each bot gets its own cat, and the default bot gets the winged Hermes cat. Enter a name and tap **Shuffle** to try another cat, and no two of your bots share one while a different cat is free. Your choice stays on this phone. An uploaded profile image takes precedence over the mascot. Each bot is a separate Hermes profile on your gateway with its own conversation, memory and skills. A new bot starts with the current bot’s model and keys and an empty chat. The app remembers each bot’s thread separately. Replies and approval requests reach you only for the selected bot.
 
+Open settings or tap the checked bot’s menu in **Bots** to start over. **Clear chat** keeps the old conversation on your server. **Delete chat** permanently removes that conversation from the server and phone. Both leave the bot’s memory and skills intact. Open another bot first to manage its chat. You need an unlocked profile, a connection and a finished turn.
+
 ## Let Hermes build a reply
 
 On gateways with session authority, the phone includes a short format guide in the model input for each ordinary chat prompt. This uses some context each turn and keeps the visible transcript unchanged, even after a new conversation or context compression. Older gateways need the manual setup below. Slash commands, live voice and messages that already include a `hermes-ui` fence skip the guide. Hermes still chooses how to respond.

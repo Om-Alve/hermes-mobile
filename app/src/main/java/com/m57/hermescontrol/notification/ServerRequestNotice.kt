@@ -222,6 +222,16 @@ internal class PendingRequestNotices(
     }
 
     @Synchronized
+    fun closeSession(
+        scope: String,
+        ids: Set<String>,
+    ): List<RequestNotice> =
+        open.values
+            .map { it.notice }
+            .filter { it.scopeId == scope && it.sessionId in ids }
+            .mapNotNull { close(it.key) }
+
+    @Synchronized
     fun clearOpen(): List<RequestNotice> {
         val notices = open.values.map { it.notice }
         open.clear()

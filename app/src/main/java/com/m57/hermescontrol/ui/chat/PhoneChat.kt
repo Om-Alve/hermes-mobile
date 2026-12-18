@@ -398,6 +398,9 @@ private fun SettingsIdentity(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PhoneSettings(
+    chat: ChatViewModel,
+    chatState: ChatUiState,
+    onChanged: (Boolean) -> Unit,
     locked: Boolean,
     connectionStatus: ConnectionStatus,
     onDismiss: () -> Unit,
@@ -513,6 +516,13 @@ internal fun PhoneSettings(
                             },
                             modifier = Modifier.padding(16.dp).fillMaxWidth().heightIn(min = 48.dp),
                         ) { Text(stringResource(R.string.phone_card_add)) }
+                    }
+                }
+            }
+            if (!locked) {
+                item {
+                    SettingsGroup(step = 4) {
+                        PhoneChatActions(chat, chatState, bot, menu = false, onChanged)
                     }
                 }
             }

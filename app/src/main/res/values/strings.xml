@@ -2857,4 +2857,12 @@
     <string name="voice_live_mute">Mute microphone</string>
     <string name="voice_live_unmute">Unmute microphone</string>
     <string name="voice_live_hang_up">Hang up</string>
+    <string name="phone_clear_chat">Clear chat</string>
+    <string name="phone_delete_chat">Delete chat</string>
+    <string name="phone_clear_title">Clear chat with %1$s?</string>
+    <string name="phone_delete_title">Delete this chat?</string>
+    <string name="phone_clear_body">Start a new conversation. Hermes keeps its memory, and the old conversation stays on your server.</string>
+    <string name="phone_delete_body">This permanently deletes the conversation with %1$s from your server and this phone. Hermes keeps its memory and skills.</string>
+    <string name="phone_delete_failed">Couldn’t delete the chat. Try again.</string>
+    <string name="phone_wait_turn">Wait for the reply to finish.</string>
 </resources>

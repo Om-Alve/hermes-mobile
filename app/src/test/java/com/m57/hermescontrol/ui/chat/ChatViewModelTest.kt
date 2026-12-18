@@ -848,6 +848,7 @@ class ChatViewModelTest {
         historyDispatcher: kotlinx.coroutines.CoroutineDispatcher = testDispatcher,
         sendStore: ChatSendStore = ChatSendStore(),
         repository: ChatPersistenceRepository = fakeRepo,
+        persisted: Boolean = false,
     ): Pair<ChatViewModel, String> {
         val viewModel = createViewModel(startCleanup, historyDispatcher, sendStore, repository)
         advanceUntilIdle()
@@ -860,7 +861,9 @@ class ChatViewModelTest {
         viewModel.mintDraftSession()
         advanceUntilIdle()
         val createId = sentRequestMethods.last { it.first == WsMethods.SESSION_CREATE }.second
-        mockEventsFlow.emit(WsEvent.RpcResult(createId, mapOf("session_id" to "session-123")))
+        val result = mutableMapOf<String, Any>("session_id" to "session-123")
+        if (persisted) result["authority_epoch"] = 1
+        mockEventsFlow.emit(WsEvent.RpcResult(createId, result))
         advanceUntilIdle()
 
         // Sanity check: confirm the session was actually set
@@ -872,6 +875,84 @@ class ChatViewModelTest {
 
         return Pair(viewModel, "session-123")
     }
+
+    private suspend fun TestScope.phoneChat(): ChatViewModel {
+        every { app.getSystemService(android.app.NotificationManager::class.java) } returns mockk(relaxed = true)
+        val owner = DataScope("phone", "https://phone.local/", "main")
+        every { AuthManager.currentDataScope() } returns owner
+        every { AuthManager.notificationEnrollment(any()) } returns null
+        every { AuthManager.isGatedMode() } returns false
+        val api = ApiClient.hermesApi
+        every { ApiClient.createScopedService(owner, any(), any()) } returns api
+        coEvery { api.getSessionMutationSnapshot(any()) } returns Response.error(404, "".toResponseBody())
+        val (vm, id) = createViewModelWithSession(persisted = true)
+        fakeRepo.persistMessage(ChatMessage(id = "local", role = MessageRole.USER, content = "hello"), id)
+        var pointer: String? = id
+        every { AuthManager.getLastOpenedSessionId() } answers { pointer }
+        every { AuthManager.clearLastOpenedSessionId() } answers { pointer = null }
+        every { AuthManager.isRestoreLastSession() } returns true
+        return vm
+    }
+
+    @Test
+    fun phoneDeleteWaitsForConfirmationAndReconnectCannotRestoreDeletedThread() =
+        runTest {
+            val vm = phoneChat()
+            val target = vm.uiState.value
+            val api = ApiClient.hermesApi
+            val reply = CompletableDeferred<Response<Unit>>()
+            coEvery { api.deleteSession(any(), any(), any(), any()) } coAnswers { reply.await() }
+            repeat(2) { vm.changePhoneChat(target, true) {} }
+            runCurrent()
+            assertEquals("session-123", AuthManager.getLastOpenedSessionId())
+            assertEquals("hello", fakeRepo.dao.getMessage("local")?.content)
+            coVerify(exactly = 1) { api.deleteSession("session-123", any(), any(), any()) }
+            reply.complete(Response.success(Unit))
+            advanceUntilIdle()
+            assertTrue(fakeRepo.dao.getMessagesForSession("session-123").isEmpty())
+            assertNull(AuthManager.getLastOpenedSessionId())
+            mockEventsFlow.emit(WsEvent.GatewayReady(null))
+            advanceUntilIdle()
+            assertNull(vm.uiState.value.currentSessionId)
+            assertTrue(vm.uiState.value.isDraftSession)
+            assertTrue(vm.uiState.value.composerGeneration > target.composerGeneration)
+            assertFalse(vm.uiState.value.canChangeChat(target, false))
+        }
+
+    @Test
+    fun phoneDeleteFailurePreservesHistoryAndDoesNotReplay() =
+        runTest {
+            val vm = phoneChat()
+            val api = ApiClient.hermesApi
+            coEvery { api.deleteSession(any(), any(), any(), any()) } returns Response.error(409, "".toResponseBody())
+            var success: Boolean? = null
+            vm.changePhoneChat(vm.uiState.value, true) { success = it }
+            advanceUntilIdle()
+            assertEquals(false, success)
+            mockEventsFlow.emit(WsEvent.GatewayReady(null))
+            advanceUntilIdle()
+            coVerify(exactly = 1) { api.deleteSession(any(), any(), any(), any()) }
+            assertEquals("session-123", AuthManager.getLastOpenedSessionId())
+            assertEquals("session-123", vm.uiState.value.currentSessionId)
+            assertEquals("hello", fakeRepo.dao.getMessage("local")?.content)
+        }
+
+    @Test
+    fun phoneClearLeavesStoredHistoryAndRejectsLockedBusyOrStaleTargets() =
+        runTest {
+            val vm = phoneChat()
+            val target = vm.uiState.value
+            assertFalse(target.canChangeChat(target, true))
+            assertFalse(target.copy(isAgentTyping = true).canChangeChat(target, false))
+            assertFalse(target.copy(composerGeneration = target.composerGeneration + 1).canChangeChat(target, false))
+            vm.changePhoneChat(target, false) {}
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.isDraftSession)
+            assertNull(AuthManager.getLastOpenedSessionId())
+            assertEquals("hello", fakeRepo.dao.getMessage("local")?.content)
+            val api = ApiClient.hermesApi
+            coVerify(exactly = 0) { api.deleteSession(any(), any(), any(), any()) }
+        }
 
     @Test
     fun connectionOperation_liveEventRoutesAndSessionResetClearsIt() =
