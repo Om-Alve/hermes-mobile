@@ -840,6 +840,12 @@ fun ChatScreen(
         if (showScreen) AgentScreen { showScreen = false }
         if (showSettings && NavigationController.backStack?.lastOrNull() == com.m57.hermescontrol.ChatScreen) {
             PhoneSettings(
+                chat = viewModel,
+                chatState = state,
+                onChanged = { deleted ->
+                    if (deleted) composerDraft.accepted()
+                    showSettings = false
+                },
                 locked = profileLocked,
                 connectionStatus = state.connectionStatus,
                 onScreen = {

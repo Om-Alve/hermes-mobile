@@ -7,6 +7,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.m57.hermescontrol.R
 import com.m57.hermescontrol.data.local.AuthManager
+import com.m57.hermescontrol.data.local.ComposerDraftKey
+import com.m57.hermescontrol.data.local.ComposerDraftStore
 import com.m57.hermescontrol.data.local.DataScope
 import com.m57.hermescontrol.data.local.HermesDatabase
 import com.m57.hermescontrol.data.local.SlashUsageStore
@@ -48,6 +50,8 @@ import com.m57.hermescontrol.data.repository.VoiceNoteRepository
 import com.m57.hermescontrol.data.session.ActiveSessionHolder
 import com.m57.hermescontrol.data.session.DeletedSessionEvents
 import com.m57.hermescontrol.data.session.ProfileSwitchCoordinator
+import com.m57.hermescontrol.data.session.SessionAttentionStore
+import com.m57.hermescontrol.data.session.sessionAttentionScopeKey
 import com.m57.hermescontrol.data.ws.ChangeEvents
 import com.m57.hermescontrol.data.ws.CommandBlocklist
 import com.m57.hermescontrol.data.ws.CommandCatalog
@@ -109,6 +113,7 @@ import com.m57.hermescontrol.data.ws.contract.VOICE_LIVE_SURFACE
 import com.m57.hermescontrol.data.ws.parseApprovalKindFields
 import com.m57.hermescontrol.data.ws.toAny
 import com.m57.hermescontrol.data.ws.toJsonElement
+import com.m57.hermescontrol.notification.ChatNotificationService
 import com.m57.hermescontrol.notification.ReplyNotificationTracker
 import com.m57.hermescontrol.notification.RequestNoticeCoordinator
 import com.m57.hermescontrol.notification.captureTurnBoundary
@@ -124,6 +129,7 @@ import com.m57.hermescontrol.ui.pet.PetActivity
 import com.m57.hermescontrol.ui.pet.PetActivityController
 import com.m57.hermescontrol.ui.pet.PetState
 import com.m57.hermescontrol.ui.pet.toPetSignals
+import com.m57.hermescontrol.ui.sessions.deleteOwnedSession
 import com.m57.hermescontrol.voice.audio.AndroidCallAudioPlatform
 import com.m57.hermescontrol.voice.audio.CallAudioRoute
 import com.m57.hermescontrol.voice.audio.CallAudioRouter
@@ -6942,6 +6948,58 @@ class ChatViewModel(
 
     fun closeSubagentTranscript() {
         subagentsDelegate.closeSubagentTranscript()
+    }
+
+    private val phoneAction = PhoneChatAction()
+    internal val changingChat = phoneAction.busy
+
+    internal fun changePhoneChat(
+        target: ChatUiState,
+        delete: Boolean,
+        finished: (Boolean) -> Unit,
+    ) {
+        val owner = target.composerScope ?: return
+        val id = target.currentSessionId ?: return
+        val scope = sendScope()
+
+        fun allowed() =
+            _uiState.value
+                .copy(
+                    connectionStatus = wsClient.connectionStatus.value,
+                ).canChangeChat(target, ProfileLock.isLocked) &&
+                AuthManager.currentDataScope() == owner && !mainTurnBusy
+        viewModelScope.launch {
+            phoneAction.run(
+                delete,
+                ::allowed,
+                remove = { deleteOwnedSession(owner, id, stillAllowed = ::allowed) is NetworkResult.Success },
+                reset = reset@{
+                    val sameOwner = AuthManager.currentDataScope() == owner
+                    if (delete) {
+                        val runtime = runtimeSessionId.takeIf { sameOwner && _uiState.value.currentSessionId == id }
+                        sendStore
+                            .all()
+                            .filter { it.scope == scope && it.sessionId == id }
+                            .forEach { removePendingSend(it.id) }
+                        ComposerDraftStore.initialized()?.remove(ComposerDraftKey(owner, id))
+                        sessionAttentionScopeKey(owner)?.let { SessionAttentionStore.clear(it, id) }
+                        ChatNotificationService.dismissChatNotifications(getApplication(), owner, id, runtime)
+                        if (sameOwner && _uiState.value.currentSessionId == id) {
+                            wsClient.forgetDeletedSessions(setOfNotNull(id, runtimeSessionId))
+                        }
+                        viewModelScope.launch(ioDispatcher) { repo.clearMessagesForSession(id) }
+                    }
+                    if (!sameOwner) return@reset
+                    if (AuthManager.getLastOpenedSessionId() == id) AuthManager.clearLastOpenedSessionId()
+                    if (_uiState.value.currentSessionId != id) return@reset
+                    initialSessionId = null
+                    clearSearch()
+                    createNewSession(setLoading = false)
+                    if (delete) DeletedSessionEvents.emit(setOf(id))
+                },
+                finished = finished,
+            )
+        }
     }
 
     /** Opens a fresh chat; with a [project] it runs in that project's folder (#1527). */

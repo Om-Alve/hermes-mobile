@@ -1458,17 +1458,7 @@ class SessionsViewModel(
                 if (owner == null) {
                     deleteSessionFenced(sessionId)
                 } else {
-                    safeApiCall {
-                        val api = actionServiceFactory(owner)
-                        val fence = mutationFence(api, sessionId)
-                        check(currentActionScope() == owner) { "Session action owner changed" }
-                        api.deleteSession(
-                            sessionId = sessionId,
-                            requestId = fence?.let { UUID.randomUUID().toString() },
-                            expectedRevision = fence?.revision,
-                            expectedGeneration = fence?.generation,
-                        )
-                    }
+                    deleteOwnedSession(owner, sessionId, actionServiceFactory) { currentActionScope() == owner }
                 }
             if (result is NetworkResult.Success) draftScope?.let(::invalidateHistoryCaches)
             if (owner != null && currentActionScope() != owner) return@launch
@@ -2075,3 +2065,21 @@ class SessionsViewModel(
         stopLiveStatusTracking()
     }
 }
+
+internal suspend fun deleteOwnedSession(
+    owner: DataScope,
+    sessionId: String,
+    service: (DataScope) -> HermesApiService = ::createHistoryActionService,
+    stillAllowed: () -> Boolean,
+): NetworkResult<Unit> =
+    safeApiCall {
+        val api = service(owner)
+        val fence = fetchSessionMutationFence(api, sessionId)
+        check(stillAllowed()) { "Session action owner changed" }
+        api.deleteSession(
+            sessionId = sessionId,
+            requestId = fence?.let { UUID.randomUUID().toString() },
+            expectedRevision = fence?.revision,
+            expectedGeneration = fence?.generation,
+        )
+    }

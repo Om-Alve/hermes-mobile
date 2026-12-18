@@ -178,7 +178,10 @@ private fun rememberGatewayBots(
         if (server != null && (list || (connected && profiles.isEmpty()))) switcher.loadAgents()
     }
     val context = LocalContext.current.applicationContext
-    val cache by produceState(emptyMap<String, BotSnippet>(), server, profiles, busy) {
+    val chat: ChatViewModel = viewModel()
+    val thread by chat.uiState.collectAsStateWithLifecycle()
+    val currentId = thread.currentSessionId
+    val cache by produceState(emptyMap<String, BotSnippet>(), server, profiles, busy, currentId) {
         if (!list || busy || profiles.isEmpty()) return@produceState
         val id = connection ?: return@produceState
         value =
@@ -204,7 +207,7 @@ private fun rememberGatewayBots(
             }
     }
     val bots =
-        remember(profiles, names, connection, cache, variants) {
+        remember(profiles, names, connection, cache, variants, active, currentId, thread.isDraftSession) {
             val labels = profiles.associate { it.name to AgentDisplayName.resolve(connection, it.name, names) }
             val counts = labels.values.groupingBy { it.lowercase() }.eachCount()
             val cats =
@@ -218,10 +221,25 @@ private fun rememberGatewayBots(
                 .map {
                     val label = labels.getValue(it.name)
                     val display = if (counts.getValue(label.lowercase()) > 1) "$label (${it.name})" else label
+                    // Server summaries can still name an older conversation after Clear or Delete.
+                    val session = connection?.let { id -> AuthManager.lastOpenedSessionForBot(id, it.name) }
+                    val snippet =
+                        if (session == null || (it.name == active && thread.isDraftSession)) {
+                            null
+                        } else {
+                            it
+                                .copy(
+                                    last_session = it.last_session?.takeIf { summary -> summary.id == session },
+                                    canonical_session =
+                                        it.canonical_session?.takeIf { summary ->
+                                            summary.id == session || summary.resolved_id == session
+                                        },
+                                ).botSnippet(cache[it.name])
+                        }
                     PhoneBot(
                         it,
                         display,
-                        it.botSnippet(cache[it.name]),
+                        snippet,
                         cats.getValue(it.name),
                     )
                 }.sortedByDescending { it.snippet?.timeMillis ?: 0L }
@@ -326,6 +344,12 @@ internal fun PhoneBotList() {
                         onRetry = if (state.failed) switcher::loadAgents else null,
                         onSelect = switcher::onAgentSelected,
                         onRename = { renaming = it },
+                        chatActions = { close ->
+                            PhoneChatActions(chat, chatState, state.current, menu = true) {
+                                close()
+                                switcher.loadAgents()
+                            }
+                        },
                         activeState =
                             when {
                                 !chatState.isConnected -> MascotState.Offline
@@ -417,6 +441,7 @@ private fun BotContacts(
     onSelect: (String) -> Unit,
     onRename: (String) -> Unit,
     onRetry: (() -> Unit)? = null,
+    chatActions: @Composable (() -> Unit) -> Unit = {},
     activeState: MascotState = MascotState.Still,
 ) {
     val now by produceState(System.currentTimeMillis()) {
@@ -501,6 +526,7 @@ private fun BotContacts(
                                     onRename(profile)
                                 },
                             )
+                            if (current) chatActions { expanded = false }
                         }
                     }
                 }

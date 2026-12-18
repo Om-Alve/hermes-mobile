@@ -213,6 +213,23 @@ class ChatNotificationService : Service() {
         /** Session-complete notifications: one fixed id, tagged per stored session. */
         private const val SESSION_COMPLETE_NOTIFICATION_ID = 10_000
 
+        internal fun dismissChatNotifications(
+            context: android.content.Context,
+            owner: DataScope,
+            id: String,
+            runtimeId: String?,
+        ) {
+            val scope = replyNotificationScopeId(owner)
+            val ids = setOfNotNull(id, runtimeId)
+            ids.forEach { ReplyNotificationTracker.dismissSession(context, scope, it) }
+            RequestNoticeCoordinator.notices
+                .closeSession(scope, ids)
+                .forEach { RequestNotifications.cancel(context, it.key) }
+            context
+                .getSystemService(android.app.NotificationManager::class.java)
+                ?.cancel(owner.inMemoryKey(id), SESSION_COMPLETE_NOTIFICATION_ID)
+        }
+
         private val foregroundState = MutableStateFlow(false)
         internal val appForeground = foregroundState.asStateFlow()
         internal val lifecycle = ForegroundServiceLifecycle()

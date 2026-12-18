@@ -217,6 +217,19 @@ object ReplyNotificationTracker {
     }
 
     @Synchronized
+    fun dismissSession(
+        context: Context,
+        scope: String,
+        session: String,
+    ) {
+        val key = Key(scope, session)
+        targets.remove(key)
+        context
+            .getSystemService(NotificationManager::class.java)
+            ?.cancel(key.tag, ChatNotificationService.PENDING_NOTIFICATION_ID)
+    }
+
+    @Synchronized
     fun onMessageVisible(
         context: Context,
         scopeId: String?,
