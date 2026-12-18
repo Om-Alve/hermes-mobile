@@ -1,4 +1,9 @@
 <resources>
+    <string name="sign_out_title">Sign out of %1$s?</string>
+    <string name="sign_out_warning">Unsent messages on this phone will be discarded.</string>
+    <string name="stay_signed_in">Stay signed in</string>
+    <string name="sign_out">Sign out</string>
+    <string name="advanced_connection">Advanced connection</string>
     <string name="phone_hermes">Hermes</string>
     <string name="phone_sign_in">Connect to Hermes</string>
     <string name="phone_morning">Good morning</string>
@@ -12,7 +17,7 @@
         <item>Change a booking</item>
     </string-array>
     <string name="phone_message">Message</string>
-    <string name="phone_alerts">Reply and approval notifications</string>
+    <string name="phone_alerts">Notifications in Android</string>
     <string name="phone_activity">Activity</string>
     <string name="phone_working">Working…</string>
     <string name="phone_writing">Writing a reply…</string>
