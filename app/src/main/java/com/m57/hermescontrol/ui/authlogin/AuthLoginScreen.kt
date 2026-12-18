@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.m57.hermescontrol.ui.authlogin
 
 import android.app.Application
@@ -7,9 +9,11 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,10 +54,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -94,6 +100,7 @@ fun AuthLoginScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     addGateway: Boolean = false,
+    standalone: Boolean = false,
     viewModel: AuthLoginViewModel =
         viewModel(
             key = if (addGateway) "add_gateway" else null,
@@ -112,11 +119,11 @@ fun AuthLoginScreen(
         LockedLandingContent(onBack = onBack, modifier = modifier)
         return
     }
-    val cancelAddGateway: () -> Unit = {
-        viewModel.clearConnectionState()
+    val cancelSignIn: () -> Unit = {
+        if (standalone) viewModel.cancelStandaloneSignIn() else viewModel.clearConnectionState()
         onBack()
     }
-    BackHandler(enabled = addGateway, onBack = cancelAddGateway)
+    BackHandler(enabled = addGateway || standalone, onBack = cancelSignIn)
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val confirmHttp = rememberHttpGatewayConfirmation(state.baseUrl)
     val context = LocalContext.current
@@ -190,7 +197,7 @@ fun AuthLoginScreen(
             onExistingProfileClick = { profileId -> viewModel.requestExistingProfile(context, profileId) },
             onConnectionOptionsSaved = reprobeAfterConnectionOptionsChange,
             onPrimaryAction = {
-                if (addGateway) keyboard?.hide()
+                keyboard?.hide()
                 confirmHttp {
                     when (state.authMode) {
                         null -> {
@@ -230,8 +237,13 @@ fun AuthLoginScreen(
         )
     }
 
-    if (addGateway) {
-        AddGatewayPage(cancelAddGateway, modifier, content)
+    if (addGateway || standalone) {
+        AddGatewayPage(
+            cancelSignIn,
+            modifier,
+            if (standalone) R.string.auth_login_title else R.string.add_gateway_title,
+            content,
+        )
     } else {
         Box(
             modifier =
@@ -249,10 +261,11 @@ fun AuthLoginScreen(
 internal fun AddGatewayPage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    title: Int = R.string.add_gateway_title,
     content: @Composable (Modifier) -> Unit,
 ) {
     HermesScaffold(
-        title = { Text(stringResource(R.string.add_gateway_title)) },
+        title = { Text(stringResource(title)) },
         navigationIcon = NavIcon.Back(onBack),
         drawerGesturesEnabled = false,
         showConnectionBanner = false,
@@ -399,16 +412,12 @@ internal fun AuthLoginContent(
             keyboardOptions =
                 KeyboardOptions(
                     keyboardType = KeyboardType.Uri,
-                    imeAction = if (addGateway && state.authMode == null) ImeAction.Go else ImeAction.Default,
+                    imeAction = if (state.authMode == null) ImeAction.Go else ImeAction.Default,
                 ),
             keyboardActions =
-                if (addGateway) {
-                    KeyboardActions(
-                        onGo = { submitFromKeyboard() },
-                    )
-                } else {
-                    KeyboardActions.Default
-                },
+                KeyboardActions(
+                    onGo = { submitFromKeyboard() },
+                ),
             enabled = addGateway || (!busy && state.authMode == null),
         )
 
@@ -505,175 +514,159 @@ internal fun AuthLoginContent(
             }
         }
 
-        // Token field — shown for TOKEN_ONLY and ALL
-        AnimatedVisibility(
-            visible =
-                state.authMode == DashboardAuthMode.TOKEN_ONLY ||
-                    state.authMode == DashboardAuthMode.ALL,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            // Masked/value-based TextField compatibility boundary; keep VisualTransformation.
-            @Suppress("DEPRECATION")
-            OutlinedTextField(
-                value = state.token,
-                onValueChange = onTokenChange,
-                label = { Text(stringResource(R.string.auth_login_token_label)) },
-                singleLine = true,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-                keyboardOptions =
-                    KeyboardOptions(
-                        keyboardType = if (addGateway) KeyboardType.Password else KeyboardType.Text,
-                        imeAction =
-                            if (addGateway &&
-                                state.authMode == DashboardAuthMode.TOKEN_ONLY
-                            ) {
-                                ImeAction.Go
-                            } else {
-                                ImeAction.Default
-                            },
-                    ),
-                keyboardActions =
-                    if (addGateway) {
-                        KeyboardActions(
-                            onGo = { submitFromKeyboard() },
-                        )
-                    } else {
-                        KeyboardActions.Default
-                    },
-                visualTransformation =
-                    if (tokenVisible) {
-                        VisualTransformation.None
-                    } else {
-                        PasswordVisualTransformation()
-                    },
-                trailingIcon = {
-                    GatewaySecretToggle(
-                        visible = tokenVisible,
+        val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        AnimatedContent(
+            targetState = state.authMode,
+            transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) },
+            label = "Sign-in method",
+        ) { mode ->
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Token field — shown for TOKEN_ONLY and ALL
+                if (mode == DashboardAuthMode.TOKEN_ONLY ||
+                    mode == DashboardAuthMode.ALL
+                ) {
+                    // Masked/value-based TextField compatibility boundary; keep VisualTransformation.
+                    @Suppress("DEPRECATION")
+                    OutlinedTextField(
+                        value = state.token,
+                        onValueChange = onTokenChange,
+                        label = { Text(stringResource(R.string.auth_login_token_label)) },
+                        singleLine = true,
                         enabled = !busy,
-                        onToggle = { tokenVisible = !tokenVisible },
-                        showLabel = R.string.content_desc_show_token,
-                        hideLabel = R.string.content_desc_hide_token,
-                    )
-                },
-            )
-        }
-
-        // Username field — shown for BASIC_AUTH and ALL
-        AnimatedVisibility(
-            visible =
-                state.authMode == DashboardAuthMode.BASIC_AUTH ||
-                    state.authMode == DashboardAuthMode.ALL,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            OutlinedTextField(
-                value = state.username,
-                onValueChange = onUsernameChange,
-                label = { Text(stringResource(R.string.auth_login_username_label)) },
-                singleLine = true,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-                keyboardOptions =
-                    if (addGateway) {
-                        KeyboardOptions(
-                            imeAction = ImeAction.Next,
-                        )
-                    } else {
-                        KeyboardOptions.Default
-                    },
-            )
-        }
-
-        // Password field — shown for BASIC_AUTH and ALL
-        AnimatedVisibility(
-            visible =
-                state.authMode == DashboardAuthMode.BASIC_AUTH ||
-                    state.authMode == DashboardAuthMode.ALL,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            // Masked/value-based TextField compatibility boundary; keep VisualTransformation.
-            @Suppress("DEPRECATION")
-            OutlinedTextField(
-                value = state.password,
-                onValueChange = onPasswordChange,
-                label = { Text(stringResource(R.string.auth_login_password_label)) },
-                singleLine = true,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-                visualTransformation =
-                    if (addGateway && passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions =
-                    KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        imeAction = if (addGateway) ImeAction.Go else ImeAction.Default,
-                    ),
-                keyboardActions =
-                    if (addGateway) {
-                        KeyboardActions(
-                            onGo = { submitFromKeyboard() },
-                        )
-                    } else {
-                        KeyboardActions.Default
-                    },
-                trailingIcon =
-                    if (addGateway) {
-                        {
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions =
+                            KeyboardOptions(
+                                keyboardType = if (addGateway) KeyboardType.Password else KeyboardType.Text,
+                                imeAction =
+                                    if (mode == DashboardAuthMode.TOKEN_ONLY) {
+                                        ImeAction.Go
+                                    } else {
+                                        ImeAction.Default
+                                    },
+                            ),
+                        keyboardActions =
+                            KeyboardActions(
+                                onGo = { submitFromKeyboard() },
+                            ),
+                        visualTransformation =
+                            if (tokenVisible) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                        trailingIcon = {
                             GatewaySecretToggle(
-                                visible = passwordVisible,
+                                visible = tokenVisible,
                                 enabled = !busy,
-                                onToggle = { passwordVisible = !passwordVisible },
-                                showLabel = R.string.auth_add_gateway_show_password,
-                                hideLabel = R.string.auth_add_gateway_hide_password,
-                            )
-                        }
-                    } else {
-                        null
-                    },
-            )
-        }
-
-        // Browser sign-in (OIDC, Nous Portal, ...) — the system browser does the credential entry.
-        AnimatedVisibility(
-            visible = state.authMode == DashboardAuthMode.BROWSER && !addGateway,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            val provider = state.providers.firstOrNull { it.name == state.selectedProvider }
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text =
-                        if (state.browserWaiting) {
-                            stringResource(R.string.auth_login_browser_waiting)
-                        } else {
-                            stringResource(
-                                R.string.auth_login_browser_desc,
-                                provider?.displayName ?: state.selectedProvider.orEmpty(),
+                                onToggle = { tokenVisible = !tokenVisible },
+                                showLabel = R.string.content_desc_show_token,
+                                hideLabel = R.string.content_desc_hide_token,
                             )
                         },
-                    style =
-                        MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                    textAlign = TextAlign.Start,
-                )
-                if (!state.browserSupported) {
-                    Text(
-                        text = stringResource(R.string.auth_login_error_browser_unsupported),
-                        style =
-                            MaterialTheme.typography.bodySmall.copy(
-                                color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
+                // Username field — shown for BASIC_AUTH and ALL
+                if (mode == DashboardAuthMode.BASIC_AUTH ||
+                    mode == DashboardAuthMode.ALL
+                ) {
+                    OutlinedTextField(
+                        value = state.username,
+                        onValueChange = onUsernameChange,
+                        label = { Text(stringResource(R.string.auth_login_username_label)) },
+                        singleLine = true,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username },
+                        keyboardOptions =
+                            KeyboardOptions(
+                                imeAction = ImeAction.Next,
                             ),
                     )
                 }
+
+                // Password field — shown for BASIC_AUTH and ALL
+                if (mode == DashboardAuthMode.BASIC_AUTH ||
+                    mode == DashboardAuthMode.ALL
+                ) {
+                    // Masked/value-based TextField compatibility boundary; keep VisualTransformation.
+                    @Suppress("DEPRECATION")
+                    OutlinedTextField(
+                        value = state.password,
+                        onValueChange = onPasswordChange,
+                        label = { Text(stringResource(R.string.auth_login_password_label)) },
+                        singleLine = true,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
+                        visualTransformation =
+                            if (addGateway &&
+                                passwordVisible
+                            ) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                        keyboardOptions =
+                            KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Go,
+                            ),
+                        keyboardActions =
+                            KeyboardActions(
+                                onGo = { submitFromKeyboard() },
+                            ),
+                        trailingIcon =
+                            if (addGateway) {
+                                {
+                                    GatewaySecretToggle(
+                                        visible = passwordVisible,
+                                        enabled = !busy,
+                                        onToggle = { passwordVisible = !passwordVisible },
+                                        showLabel = R.string.auth_add_gateway_show_password,
+                                        hideLabel = R.string.auth_add_gateway_hide_password,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                    )
+                }
+
+                // Browser sign-in (OIDC, Nous Portal, ...) — the system browser does the credential entry.
+                if (mode == DashboardAuthMode.BROWSER && !addGateway) {
+                    val provider = state.providers.firstOrNull { it.name == state.selectedProvider }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text =
+                                if (state.browserWaiting) {
+                                    stringResource(R.string.auth_login_browser_waiting)
+                                } else {
+                                    stringResource(
+                                        R.string.auth_login_browser_desc,
+                                        provider?.displayName ?: state.selectedProvider.orEmpty(),
+                                    )
+                                },
+                            style =
+                                MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                            textAlign = TextAlign.Start,
+                        )
+                        if (!state.browserSupported) {
+                            Text(
+                                text = stringResource(R.string.auth_login_error_browser_unsupported),
+                                style =
+                                    MaterialTheme.typography.bodySmall.copy(
+                                        color = MaterialTheme.colorScheme.error,
+                                    ),
+                            )
+                        }
+                    }
+                }
             }
         }
-
         CertificateSavedNotice(savedCertificateOrigin)
 
         if (addGateway) {

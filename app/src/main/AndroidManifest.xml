@@ -33,6 +33,7 @@
         android:theme="@style/Theme.HermesControl">
         <activity
             android:name=".MainActivity"
+            android:theme="@style/Theme.HermesControl.Starting"
             android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTop"
             android:exported="true" />

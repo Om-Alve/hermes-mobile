@@ -15,13 +15,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -112,6 +117,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         appLockController = AppLockController(this)
 
@@ -138,6 +144,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val startupLoading = movableContentOf { LoadingState() }
+
     @Composable
     private fun ThemedContent() {
         com.m57.hermescontrol.theme.MessengerTheme {
@@ -149,7 +157,7 @@ class MainActivity : ComponentActivity() {
                     val initState by AuthManager.initializationState.collectAsStateWithLifecycle()
                     when (initState) {
                         AuthManager.InitializationState.Loading -> {
-                            LoadingState()
+                            startupLoading()
                         }
 
                         AuthManager.InitializationState.Ready -> {
@@ -160,7 +168,7 @@ class MainActivity : ComponentActivity() {
                                 LaunchedEffect(savedLanguage) {
                                     recreate()
                                 }
-                                LoadingState()
+                                startupLoading()
                             } else {
                                 // Capture the selected, resolved endpoint only at startup. A
                                 // subsequent new login is handled by AuthLoginScreen.
@@ -206,7 +214,7 @@ class MainActivity : ComponentActivity() {
         }
         when (failed) {
             null -> {
-                LoadingState()
+                startupLoading()
             }
 
             false -> {
@@ -319,6 +327,7 @@ class MainActivity : ComponentActivity() {
         when (startupLanState) {
             StartupLanState.ChooseConnection -> {
                 AuthLoginScreen(
+                    standalone = true,
                     onConnected = { startupLanState = startupLanState.next(StartupLanEvent.Connected) },
                     onBack = { startupLanState = startupLanState.next(StartupLanEvent.Back) },
                 )
@@ -329,23 +338,18 @@ class MainActivity : ComponentActivity() {
             }
 
             StartupLanState.Checking, StartupLanState.Request -> {
-                LoadingState()
+                startupLoading()
             }
 
             StartupLanState.Denied -> {
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                 ) {
-                    Text(stringResource(R.string.connect_error_lan_permission_denied))
-                    Button(onClick = { startupLanState = startupLanState.next(StartupLanEvent.ChooseConnection) }) {
-                        Text(stringResource(R.string.auth_login_title))
-                    }
-                    Button(onClick = { startupLanState = startupLanState.next(StartupLanEvent.Retry) }) {
-                        Text(stringResource(R.string.action_retry))
-                    }
-                    Button(onClick = {
+                    Text(stringResource(R.string.lan_access_title), style = MaterialTheme.typography.headlineMedium)
+                    Text(stringResource(R.string.lan_access_help), style = MaterialTheme.typography.bodyLarge)
+                    val target = Modifier.heightIn(min = 48.dp)
+                    Button(modifier = target, onClick = {
                         startActivity(
                             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                                 data = Uri.fromParts("package", packageName, null)
@@ -354,6 +358,12 @@ class MainActivity : ComponentActivity() {
                     }) {
                         Text(stringResource(R.string.settings_about_update_open_settings))
                     }
+                    TextButton(modifier = target, onClick = {
+                        startupLanState = startupLanState.next(StartupLanEvent.Retry)
+                    }) { Text(stringResource(R.string.action_retry)) }
+                    TextButton(modifier = target, onClick = {
+                        startupLanState = startupLanState.next(StartupLanEvent.ChooseConnection)
+                    }) { Text(stringResource(R.string.use_another_server)) }
                 }
             }
         }

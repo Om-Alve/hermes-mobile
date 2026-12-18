@@ -206,6 +206,13 @@ class GatewayContractFramesTest {
                 if (params.containsKey("clarify_batch")) assertEquals(JsonPrimitive(true), params["clarify_batch"])
                 assertEquals(JsonPrimitive("s1"), params["session_id"])
                 assertEquals(JsonPrimitive("hello"), params["text"])
+                if (route == "true") {
+                    val input = (params["api_text"] as JsonPrimitive).content
+                    assertTrue(input.startsWith("hello"))
+                    assertTrue(input.contains("```hermes-ui"))
+                } else {
+                    assertFalse(params.containsKey("api_text"))
+                }
                 assertEquals(JsonPrimitive(true), params["queued"])
                 assertEquals(capability == "true", HermesWsClient.canonicalClarifyBatch)
                 assertMatchesContract(frame)

@@ -21,9 +21,11 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.m57.hermescontrol.PendingNewChatNavigation
 import com.m57.hermescontrol.R
@@ -130,8 +132,12 @@ fun ChatLifecycleEffects(
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.RequestPermission(),
         ) { /* granted */ }
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val accepted = viewModel.hasAcceptedSend.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.RESUMED)
+    LaunchedEffect(accepted.value) {
+        if (accepted.value && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val prefs = context.getSharedPreferences("notification_permission", android.content.Context.MODE_PRIVATE)
+            if (prefs.getBoolean("asked", false)) return@LaunchedEffect
+            prefs.edit { putBoolean("asked", true) }
             val permission = Manifest.permission.POST_NOTIFICATIONS
             if (ContextCompat.checkSelfPermission(context, permission) !=
                 PackageManager.PERMISSION_GRANTED

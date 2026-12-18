@@ -2,6 +2,7 @@ package com.m57.hermescontrol.ui.profiles
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.m57.hermescontrol.R
 import com.m57.hermescontrol.data.local.AgentDisplayName
 import com.m57.hermescontrol.data.local.AuthManager
 import com.m57.hermescontrol.data.model.CreateProfileRequest
@@ -31,6 +32,20 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.decodeFromJsonElement
 
+internal sealed interface BotCreation {
+    data object Editing : BotCreation
+
+    data object Creating : BotCreation
+
+    data class Opening(
+        val profile: String,
+    ) : BotCreation
+
+    data class OpenFailed(
+        val profile: String,
+    ) : BotCreation
+}
+
 /**
  * Agent (server-side profile) list and switching for the navigation drawer
  * header popup. Owns the same load/switch flow the chat top bar used before
@@ -44,8 +59,8 @@ class AgentSwitcherViewModel(
     private val _agentProfiles = MutableStateFlow<List<ProfileInfo>>(emptyList())
     val agentProfiles: StateFlow<List<ProfileInfo>> = _agentProfiles.asStateFlow()
 
-    private val _agentSwitchLoading = MutableStateFlow(false)
-    val agentSwitchLoading: StateFlow<Boolean> = _agentSwitchLoading.asStateFlow()
+    private val _loadingProfiles = MutableStateFlow(false)
+    val loadingProfiles: StateFlow<Boolean> = _loadingProfiles.asStateFlow()
 
     /** Every profile name on the server, hidden ones included, so a new bot never takes one. */
     private var allProfileNames: List<String> = emptyList()
@@ -53,25 +68,30 @@ class AgentSwitcherViewModel(
     private val _loadFailed = MutableStateFlow(false)
     val loadFailed = _loadFailed.asStateFlow()
 
-    private val _creating = MutableStateFlow(false)
-    val creating: StateFlow<Boolean> = _creating.asStateFlow()
+    private val creationFlow = MutableStateFlow<BotCreation>(BotCreation.Editing)
+    internal val creation = creationFlow.asStateFlow()
+    private val _openingProfileId = MutableStateFlow<String?>(null)
+    val openingProfileId = _openingProfileId.asStateFlow()
+    private var selection = 0L
 
     private val _openedProfile = MutableStateFlow<String?>(null)
     val openedProfile = _openedProfile.asStateFlow()
 
     fun consumeOpenedProfile() {
         _openedProfile.value = null
+        if (creationFlow.value is BotCreation.Opening) creationFlow.value = BotCreation.Editing
     }
 
-    private val _switchError = MutableStateFlow<String?>(null)
-    val switchError: StateFlow<String?> = _switchError.asStateFlow()
+    private val _switchError = MutableStateFlow<Int?>(null)
+    val switchError: StateFlow<Int?> = _switchError.asStateFlow()
 
     /** Loads the Hermes profiles (agents) shown in the drawer switcher popup. */
     fun loadAgents() {
-        if (_agentSwitchLoading.value || _creating.value) return
+        if (_loadingProfiles.value || _openingProfileId.value != null) return
+        if (creationFlow.value != BotCreation.Editing) return
         _loadFailed.value = false
         val requestScope = runCatching { AuthManager.currentDataScope() }.getOrNull()
-        _agentSwitchLoading.value = true
+        _loadingProfiles.value = true
         // The phone scopes this ViewModel to a gateway. Keep rows visible during refresh.
         viewModelScope.launch {
             try {
@@ -119,7 +139,7 @@ class AgentSwitcherViewModel(
                     if (AuthManager.currentDataScope() == requestScope) _agentProfiles.value = enriched
                 }
             } finally {
-                _agentSwitchLoading.value = false
+                _loadingProfiles.value = false
             }
         }
     }
@@ -130,24 +150,51 @@ class AgentSwitcherViewModel(
      * and opens a fresh session. Failures surface on [switchError].
      */
     fun onAgentSelected(name: String) {
-        val active =
-            AuthManager.activeProfileId.value?.takeIf { it.isNotBlank() }
-                ?: AuthManager.DEFAULT_PROFILE_ID
-        // Re-selecting the active agent must not wipe the conversation via a redundant switch.
-        if (name.isBlank() || _agentSwitchLoading.value || name == active) return
+        if (name.isBlank() || creationFlow.value != BotCreation.Editing || name == _openingProfileId.value) return
         if (!ProfileLock.allowsActiveProfile(name)) return
-        _agentSwitchLoading.value = true
+        openProfile(name, created = false)
+    }
+
+    internal fun retryOpening() {
+        val failed = creationFlow.value as? BotCreation.OpenFailed ?: return
+        openProfile(failed.profile, created = true)
+    }
+
+    internal fun dismissCreation() {
+        if (creationFlow.value is BotCreation.OpenFailed) creationFlow.value = BotCreation.Editing
+        clearSwitchError()
+    }
+
+    private fun openProfile(
+        name: String,
+        created: Boolean,
+    ) {
+        val request = ++selection
+        val active = AuthManager.activeProfileId.value?.ifBlank { null } ?: AuthManager.DEFAULT_PROFILE_ID
+        if (!created && name == active && _openingProfileId.value == null) {
+            _openedProfile.value = name
+            return
+        }
+        if (created) creationFlow.value = BotCreation.Opening(name)
+        _openingProfileId.value = name
         viewModelScope.launch {
-            try {
-                // switchProfile self-dispatches its blocking reconnect to ioDispatcher.
-                val result = ProfileSwitchCoordinator.switchProfile(name)
-                if (result is NetworkResult.Failure) {
-                    _switchError.value = "Failed to switch agent: ${result.error.message}"
-                } else {
-                    _openedProfile.value = name
+            // The coordinator serializes switches. Only the latest tap may navigate.
+            val success =
+                try {
+                    ProfileSwitchCoordinator.switchProfile(name) is NetworkResult.Success
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
                 }
-            } finally {
-                _agentSwitchLoading.value = false
+            if (request != selection) return@launch
+            _openingProfileId.value = null
+            if (success) {
+                _openedProfile.value = name
+            } else if (created) {
+                creationFlow.value = BotCreation.OpenFailed(name)
+            } else {
+                _switchError.value = R.string.phone_bot_open_failed
             }
         }
     }
@@ -167,13 +214,17 @@ class AgentSwitcherViewModel(
         variant: Int = 0,
     ) {
         val label = displayName.trim().take(AgentDisplayName.MAX_LENGTH)
-        if (label.isEmpty() || _creating.value || _agentSwitchLoading.value) return
+        if (label.isEmpty() || creationFlow.value != BotCreation.Editing ||
+            _loadingProfiles.value || _openingProfileId.value != null
+        ) {
+            return
+        }
         val scope = AuthManager.currentDataScope() ?: return
         val source = scope.activeProfileId
         val slug = nextBotProfile(label, source)
         if (!ProfileLock.allowsActiveProfile(slug)) return
         _switchError.value = null
-        _creating.value = true
+        creationFlow.value = BotCreation.Creating
         viewModelScope.launch {
             try {
                 val result =
@@ -183,16 +234,16 @@ class AgentSwitcherViewModel(
                     }
                 if (AuthManager.currentDataScope() != scope) return@launch
                 if (result is NetworkResult.Failure) {
-                    _switchError.value = "Couldn't create $label: ${result.error.message}"
+                    _switchError.value = R.string.phone_bot_create_failed
                     return@launch
                 }
                 AgentDisplayName.set(scope.connectionProfileId, slug, label)
                 AgentDisplayName.setMascot(scope.connectionProfileId, slug, variant)
                 allProfileNames = allProfileNames + slug
                 _agentProfiles.value = _agentProfiles.value + ProfileInfo(name = slug)
-                onAgentSelected(slug)
+                openProfile(slug, created = true)
             } finally {
-                _creating.value = false
+                if (creationFlow.value == BotCreation.Creating) creationFlow.value = BotCreation.Editing
             }
         }
     }

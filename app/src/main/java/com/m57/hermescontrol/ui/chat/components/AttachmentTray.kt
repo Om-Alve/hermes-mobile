@@ -2,7 +2,6 @@ package com.m57.hermescontrol.ui.chat.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -50,6 +49,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.m57.hermescontrol.R
 import com.m57.hermescontrol.applock.Popup
+import com.m57.hermescontrol.theme.Motion
 
 /**
  * Compact attachment tray that extends the composer without looking like a
@@ -92,23 +92,23 @@ internal fun AttachmentTray(
         AnimatedVisibility(
             visibleState = transitionState,
             enter =
-                fadeIn(animationSpec = tween(durationMillis = 160)) +
+                fadeIn(animationSpec = Motion.enter()) +
                     slideInVertically(
-                        animationSpec = tween(durationMillis = 160),
+                        animationSpec = Motion.enter(),
                         initialOffsetY = { it / 4 },
                     ) +
                     scaleIn(
-                        animationSpec = tween(durationMillis = 160),
+                        animationSpec = Motion.enter(),
                         initialScale = 0.96f,
                     ),
             exit =
-                fadeOut(animationSpec = tween(durationMillis = 120)) +
+                fadeOut(animationSpec = Motion.exit()) +
                     slideOutVertically(
-                        animationSpec = tween(durationMillis = 120),
+                        animationSpec = Motion.exit(),
                         targetOffsetY = { it / 4 },
                     ) +
                     scaleOut(
-                        animationSpec = tween(durationMillis = 120),
+                        animationSpec = Motion.exit(),
                         targetScale = 0.96f,
                     ),
         ) {
