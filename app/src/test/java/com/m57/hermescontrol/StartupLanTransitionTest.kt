@@ -79,6 +79,7 @@ class StartupLanTransitionTest {
     fun chooseConnectionAndBackDoNotAdmitNavigation() {
         var state = StartupLanState.Checking.next(StartupLanEvent.PermissionChecked(false))
         state = state.next(StartupLanEvent.PermissionResult(false))
+        assertEquals(StartupLanState.Denied, state)
         state = state.next(StartupLanEvent.ChooseConnection)
         assertEquals(StartupLanState.ChooseConnection, state)
         assertFalse(state.connectReady)

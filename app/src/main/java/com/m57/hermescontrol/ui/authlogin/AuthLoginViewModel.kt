@@ -272,6 +272,14 @@ class AuthLoginViewModel(
         onBaseUrlChange(_uiState.value.baseUrl)
     }
 
+    internal fun cancelStandaloneSignIn() {
+        probeJob?.cancel()
+        connectJob?.cancel()
+        cancelBrowserLogin()
+        clearConnectionState()
+        _uiState.update { AuthLoginUiState(baseUrl = it.baseUrl) }
+    }
+
     /** Reset ephemeral connection state (called when screen leaves composition). */
     fun clearConnectionState() {
         cancelLanPermissionRequest()
@@ -518,7 +526,7 @@ class AuthLoginViewModel(
                 if (certificateFailure && state.canEditTransportOptions) {
                     certificatePrompt.offer(certificateAttempt, endpoint.baseUrl)
                 }
-                if (addGateway && result?.authMode == DashboardAuthMode.TOKEN_ONLY &&
+                if (result?.authMode == DashboardAuthMode.TOKEN_ONLY &&
                     !result.extractedToken.isNullOrBlank()
                 ) {
                     connect()
@@ -762,22 +770,22 @@ class AuthLoginViewModel(
                     when (val err = result.error) {
                         is com.m57.hermescontrol.data.remote.NetworkError.Http -> {
                             when (err.code) {
-                                401 -> app.getString(R.string.connect_error_401)
+                                401 -> app.getString(R.string.login_token_failed)
                                 403 -> app.getString(R.string.connect_error_403)
                                 else -> app.getString(R.string.connect_error_http_code, err.code)
                             }
                         }
 
                         is com.m57.hermescontrol.data.remote.NetworkError.AuthExpired -> {
-                            app.getString(R.string.connect_error_401)
+                            app.getString(R.string.login_token_failed)
                         }
 
                         is com.m57.hermescontrol.data.remote.NetworkError.Connection -> {
-                            app.getString(R.string.connect_error_connection_failed, err.cause.message ?: "")
+                            app.getString(R.string.auth_login_error_unreachable)
                         }
 
                         is com.m57.hermescontrol.data.remote.NetworkError.Unknown -> {
-                            app.getString(R.string.connect_error_connection_failed, err.cause.message ?: "")
+                            app.getString(R.string.auth_login_error_unreachable)
                         }
                     }
                 _uiState.update { it.copy(isLoading = false, errorMessage = msg) }
@@ -828,7 +836,7 @@ class AuthLoginViewModel(
             if (failure != null) {
                 val msg =
                     when (failure) {
-                        401 -> app.getString(R.string.connect_error_401)
+                        401 -> app.getString(R.string.login_basic_failed)
                         403 -> app.getString(R.string.connect_error_403)
                         else -> app.getString(R.string.connect_error_http_code, failure)
                     }
@@ -842,7 +850,7 @@ class AuthLoginViewModel(
             _uiState.update {
                 it.copy(
                     isLoading = false,
-                    errorMessage = app.getString(R.string.connect_error_connection_failed, e.message ?: ""),
+                    errorMessage = app.getString(R.string.auth_login_error_unreachable),
                 )
             }
             return null
@@ -869,7 +877,12 @@ class AuthLoginViewModel(
             }
 
             WsTicketResult.Missing -> {
-                _uiState.update { it.copy(isLoading = false, errorMessage = "Failed to obtain WebSocket ticket") }
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = app.getString(R.string.login_ticket_failed),
+                    )
+                }
                 null
             }
         }

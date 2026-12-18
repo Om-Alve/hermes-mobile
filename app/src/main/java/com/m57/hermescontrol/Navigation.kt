@@ -1,6 +1,15 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.m57.hermescontrol
 
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -10,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.PermanentDrawerSheet
@@ -22,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -130,7 +141,20 @@ fun MainNavigation() {
         }
     NavigationController.backStack = backStack
     ProfileLockEnforcer(hasToken)
+    val slide = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
+    val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+
+    fun transition(direction: Int) =
+        if (locked.locked || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            EnterTransition.None togetherWith ExitTransition.None
+        } else {
+            (slideInHorizontally(slide) { direction * it / 8 } + fadeIn(fade)) togetherWith
+                (slideOutHorizontally(slide) { -direction * it / 8 } + fadeOut(fade))
+        }
     NavDisplay(
+        transitionSpec = { transition(1) },
+        popTransitionSpec = { transition(-1) },
+        predictivePopTransitionSpec = { transition(-1) },
         backStack = backStack,
         onBack = { NavigationController.goBack() },
         entryProvider = appEntryProvider(),

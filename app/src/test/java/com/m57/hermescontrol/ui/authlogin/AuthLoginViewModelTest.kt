@@ -361,8 +361,19 @@ class AuthLoginViewModelTest {
             coEvery { statusCall.await() } returns status
             coEvery { homepageCall.await() } returns homepage
 
+            every { AuthManager.setBaseUrl(any()) } just Runs
+            every { AuthManager.setToken(any()) } just Runs
+            every { AuthManager.setSessionCookie(any()) } just Runs
+            every { AuthManager.setWsAuthParam(any()) } just Runs
+            every { AuthManager.getSelectedProfileId() } returns null
+            val api = mockk<HermesApiService>()
+            mockkObject(ApiClient, ProfileSwitchCoordinator)
+            every { ApiClient.createTempService(any(), "session-1687") } returns api
+            coEvery { api.getSessions() } returns retrofit2.Response.success(mockk(relaxed = true))
+            coEvery { ProfileSwitchCoordinator.switchConnectionProfile(any()) } just Runs
+
             viewModel.probe()
-            val state = withTimeout(5_000) { viewModel.uiState.first { !it.probing } }
+            val state = withTimeout(5_000) { viewModel.uiState.first { it.connectionSuccess } }
             assertEquals(DashboardAuthMode.TOKEN_ONLY, state.authMode)
             assertEquals("session-1687", state.token)
             io.mockk.coVerify(exactly = 1) { homepageCall.await() }
