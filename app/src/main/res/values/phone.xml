@@ -17,7 +17,7 @@
         <item>Change a booking</item>
     </string-array>
     <string name="phone_message">Message</string>
-    <string name="phone_alerts">Reply and approval notifications</string>
+    <string name="phone_alerts">Notifications in Android</string>
     <string name="phone_activity">Activity</string>
     <string name="phone_working">Working…</string>
     <string name="phone_writing">Writing a reply…</string>
