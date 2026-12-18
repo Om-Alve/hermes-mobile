@@ -6,6 +6,7 @@ import com.m57.hermescontrol.data.local.DataScope
 import com.m57.hermescontrol.data.model.CreateProfileRequest
 import com.m57.hermescontrol.data.remote.ApiClient
 import com.m57.hermescontrol.data.remote.HermesApiService
+import com.m57.hermescontrol.data.remote.NetworkError
 import com.m57.hermescontrol.data.remote.NetworkResult
 import com.m57.hermescontrol.data.session.ProfileSwitchCoordinator
 import io.mockk.Runs
@@ -26,7 +27,6 @@ import kotlinx.coroutines.test.setMain
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -69,7 +69,7 @@ class BotCreationTest {
         dispatcher.scheduler.advanceUntilIdle()
         assertEquals(1, requests.size)
         assertNotNull(switcher.switchError.value)
-        assertFalse(switcher.creating.value)
+        assertEquals(BotCreation.Editing, switcher.creation.value)
         coVerify(exactly = 0) { ProfileSwitchCoordinator.switchProfile(any()) }
 
         switcher.createAgent("Work", variant = 3)
@@ -87,6 +87,36 @@ class BotCreationTest {
     }
 
     @Test
+    fun retryAfterCommittedCloneOnlyOpensTheSameProfile() {
+        coEvery { api.createProfile(any()) } returns Response.success(Unit)
+        coEvery { ProfileSwitchCoordinator.switchProfile("travel") } returnsMany
+            listOf(NetworkResult.Failure(NetworkError.Http(409, "Locked")), NetworkResult.Success(Unit))
+        switcher.createAgent("Travel")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(BotCreation.OpenFailed("travel"), switcher.creation.value)
+        assertNull(switcher.openedProfile.value)
+        switcher.createAgent("Travel")
+        switcher.retryOpening()
+        switcher.retryOpening()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("travel", switcher.openedProfile.value)
+        coVerify(exactly = 1) { api.createProfile(any()) }
+        coVerify(exactly = 2) { ProfileSwitchCoordinator.switchProfile("travel") }
+    }
+
+    @Test
+    fun olderOpenCannotNavigateAfterAnotherSelectionFails() {
+        coEvery { ProfileSwitchCoordinator.switchProfile("second") } throws IllegalStateException("Disconnected")
+        switcher.onAgentSelected("first")
+        switcher.onAgentSelected("second")
+        assertEquals("second", switcher.openingProfileId.value)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertNull(switcher.openedProfile.value)
+        assertNull(switcher.openingProfileId.value)
+        assertNotNull(switcher.switchError.value)
+    }
+
+    @Test
     fun lateSuccessAfterConnectionChangeCannotRenameOrSwitchAnotherGatewaysBot() {
         coEvery { api.createProfile(any()) } coAnswers {
             scope = scope.copy(connectionProfileId = "away")
@@ -94,7 +124,7 @@ class BotCreationTest {
         }
         switcher.createAgent("Travel")
         dispatcher.scheduler.advanceUntilIdle()
-        assertFalse(switcher.creating.value)
+        assertEquals(BotCreation.Editing, switcher.creation.value)
         assertEquals(0, switcher.agentProfiles.value.size)
         verify(exactly = 0) { AgentDisplayName.set(any(), any(), any()) }
         verify(exactly = 0) { AgentDisplayName.setMascot(any(), any(), any()) }

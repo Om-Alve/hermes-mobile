@@ -62,7 +62,12 @@
     <string name="phone_bot_name_example">Work</string>
     <string name="phone_bot_help">It gets its own chat and memory, and starts with this bot’s model and keys.</string>
     <string name="phone_bot_create">Create</string>
-    <string name="phone_bot_rename">Rename</string>
+    <string name="phone_bot_rename">Rename on this phone</string>
+    <string name="phone_bot_open_failed">Couldn’t open this bot.</string>
+    <string name="phone_bot_create_failed">Couldn’t create this bot.</string>
+    <string name="phone_bot_created_failed">Bot created. Couldn’t open it.</string>
+    <string name="phone_bot_retry_open">Try opening again</string>
+    <string name="phone_bot_back">Back to Bots</string>
     <string name="phone_bot_load_failed">Couldn’t load the bot list.</string>
     <string name="phone_bots">Bots</string>
     <string name="phone_bots_back">Back to bots</string>
