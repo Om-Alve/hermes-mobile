@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.m57.hermescontrol.theme.Motion
 import com.m57.hermescontrol.voice.live.VoiceLivePhase
 import kotlin.math.PI
 import kotlin.math.sin
@@ -48,25 +49,25 @@ fun VoiceLiveWaveform(
             VoiceLivePhase.CONNECTING, VoiceLivePhase.ERROR -> 0f
             else -> micLevel
         }.coerceIn(0f, 1f)
-    val still = reducedMotion || !android.animation.ValueAnimator.areAnimatorsEnabled()
-    val effects = if (still) snap<Float>() else MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val still = reducedMotion || Motion.reduced()
+    val effects = if (still) snap<Float>() else Motion.quick<Float>()
     val level by animateFloatAsState(target, effects, label = "voice_wave_level")
-    val drift =
-        if (still) {
-            0f
+    val phaseState =
+        if (still || phase == VoiceLivePhase.CONNECTING || phase == VoiceLivePhase.ERROR) {
+            null
         } else {
-            val t by rememberInfiniteTransition(label = "voice_wave").animateFloat(
+            rememberInfiniteTransition(label = "voice_wave").animateFloat(
                 initialValue = 0f,
                 targetValue = 2f * PI.toFloat(),
                 animationSpec = infiniteRepeatable(tween(2_400, easing = LinearEasing), RepeatMode.Restart),
                 label = "voice_wave_phase",
             )
-            t
         }
     val ink = MaterialTheme.colorScheme.onSurface
     val faded = phase == VoiceLivePhase.CONNECTING || phase == VoiceLivePhase.THINKING
     val opacity by animateFloatAsState(if (faded) 0.35f else 1f, effects, label = "voice_wave_opacity")
     Canvas(modifier.width(8.dp * BAR_COUNT).height(height)) {
+        val drift = phaseState?.value ?: 0f
         val gap = size.width / BAR_COUNT
         val bar = gap * 0.5f
         BAR_SHAPE.forEachIndexed { i, shape ->
