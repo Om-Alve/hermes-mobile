@@ -1680,7 +1680,13 @@
     <string name="auth_login_error_token_required">Session token is required</string>
     <string name="auth_login_error_username_required">Username is required</string>
     <string name="auth_login_error_password_required">Password is required</string>
-    <string name="auth_login_error_unreachable">Dashboard unreachable — check IP and port</string>
+    <string name="auth_login_error_unreachable">Check the dashboard address and port. If you\'re away from home, reconnect your VPN and try again.</string>
+    <string name="lan_access_title">Allow local network access</string>
+    <string name="lan_access_help">Open Settings and allow local network access so Hermes can reach your server. Then try again.</string>
+    <string name="use_another_server">Use another server</string>
+    <string name="login_basic_failed">Check your username and password.</string>
+    <string name="login_token_failed">This token didn\'t work. Copy a fresh token from Hermes.</string>
+    <string name="login_ticket_failed">Couldn\'t obtain a WebSocket ticket.</string>
     <string name="auth_login_action_browser">Sign in with %1$s</string>
     <string name="auth_login_browser_desc">This dashboard signs in with %1$s. A browser tab opens for the sign-in, then returns here.</string>
     <string name="auth_login_browser_waiting">Finish signing in in the browser, then return to Hermes Mobile…</string>

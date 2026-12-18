@@ -43,7 +43,7 @@ android {
         // Version overrides passed from CI via -PversionName / -PversionCode
         // Falls back to defaults for local development.
         versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 1
-        versionName = (project.findProperty("versionName") as? String) ?: "1.0-dev"
+        versionName = (project.findProperty("versionName") as? String) ?: "1.0"
 
         // Use a fixed prefix: git --short varies with the checkout's object graph
         // (shallow GitHub Actions vs. full F-Droid clone), breaking reproducible APKs.
@@ -141,6 +141,7 @@ dependencies {
 
     // Core Android dependencies
     implementation(libs.androidx.core.ktx)
+    implementation("androidx.core:core-splashscreen:1.0.1")
     implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)

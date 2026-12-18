@@ -62,7 +62,8 @@ class AddGatewayAuthFlowTest {
         every { AuthManager.getToken() } returns null
         every { AuthManager.authGenerationFlow } returns MutableStateFlow(7L)
         every { OkHttpProvider.probe } returns OkHttpClient.Builder().cookieJar(activeJar).build()
-        every { app.getString(R.string.connect_error_401) } returns "Wrong credentials"
+        every { app.getString(R.string.login_basic_failed) } returns "Wrong credentials"
+        every { app.getString(R.string.login_token_failed) } returns "Wrong token"
         model = AuthLoginViewModel(app, addGateway = true)
         model.refreshForSelectedConnection()
     }
@@ -310,6 +311,23 @@ class AddGatewayAuthFlowTest {
                 val sessions = checkNotNull(gateway.takeRequest(3, TimeUnit.SECONDS))
                 assertEquals("/api/sessions", sessions.requestUrl?.encodedPath)
                 assertEquals("Bearer deploy-secret-token", sessions.getHeader("Authorization"))
+            }
+        }
+
+    @Test
+    fun tokenRejectionReportsTokenRecovery() =
+        runBlocking {
+            MockWebServer().use { gateway ->
+                gateway.enqueue(MockResponse().setBody("""{"auth_required":true,"auth_providers":["session-token"]}"""))
+                gateway.enqueue(MockResponse().setBody("""{"providers":[]}"""))
+                gateway.enqueue(MockResponse().setResponseCode(401))
+                model.onBaseUrlChange(gateway.url("/").toString())
+                model.probe()
+                withTimeout(5000) { model.uiState.first { it.authMode == DashboardAuthMode.TOKEN_ONLY } }
+                model.onTokenChange("expired")
+                model.connect()
+                withTimeout(5000) { model.uiState.first { it.errorMessage == "Wrong token" } }
+                assertFalse(model.uiState.value.connectionSuccess)
             }
         }
 
