@@ -26,11 +26,13 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class SettingsUiState(
+    val signOutHost: String? = null,
     val baseUrl: String = ServerEndpoint.DEFAULT_BASE_URL,
     val transportWarning: String? = null,
     val token: String = "",
@@ -471,18 +473,26 @@ class SettingsViewModel(
         }
     }
 
-    /** Clear all auth credentials — logs out and returns to landing screen. */
-    fun logout() {
+    fun requestLogout() {
+        _uiState.update { it.copy(signOutHost = AuthManager.getHost()) }
+    }
+
+    fun cancelLogout() {
+        _uiState.update { it.copy(signOutHost = null) }
+    }
+
+    fun confirmLogout(): Boolean {
+        val pending = _uiState.getAndUpdate { it.copy(signOutHost = null) }.signOutHost ?: return false
+        if (pending != AuthManager.getHost()) return false
+        HermesWsClient.disconnect(clearPendingMessages = true)
+        SshTunnelController.stop()
         AuthManager.setToken(null)
         AuthManager.setSessionCookie(null)
         AuthManager.setWsAuthParam("token")
         AuthManager.clearLastOpenedSessionId()
         SessionListCacheStore.clear()
         SessionAttentionStore.clearAll()
-        HermesWsClient.disconnect(clearPendingMessages = true)
-        // The tunnel only carries this dashboard's traffic; drop it with the session.
-        SshTunnelController.stop()
-        // Don't rebuild ApiClient here — let the navigation complete first
+        return true
     }
 
     fun save() {

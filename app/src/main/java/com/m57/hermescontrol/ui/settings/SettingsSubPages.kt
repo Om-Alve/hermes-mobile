@@ -15,21 +15,29 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -46,6 +54,7 @@ import com.m57.hermescontrol.notification.push.ConnectorPushManager
 import com.m57.hermescontrol.notification.push.ConnectorPushUiStatus
 import com.m57.hermescontrol.profilelock.ProfileLock
 import com.m57.hermescontrol.profilelock.ProfileLockCard
+import com.m57.hermescontrol.theme.Spacing
 import com.m57.hermescontrol.ui.common.HermesScaffold
 import com.m57.hermescontrol.ui.common.NavIcon
 import com.m57.hermescontrol.ui.common.SshTunnelButton
@@ -78,6 +87,24 @@ internal fun SettingsConnectionPage(
     viewModel: SettingsViewModel = viewModel { SettingsViewModel() },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    if (showLogout) {
+        state.signOutHost?.let { host ->
+            AlertDialog(
+                onDismissRequest = viewModel::cancelLogout,
+                title = { Text(stringResource(R.string.sign_out_title, host)) },
+                text = { Text(stringResource(R.string.sign_out_warning)) },
+                confirmButton = {
+                    TextButton(onClick = { if (viewModel.confirmLogout()) onLogout() }) {
+                        Text(stringResource(R.string.sign_out), color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = viewModel::cancelLogout) { Text(stringResource(R.string.stay_signed_in)) }
+                },
+            )
+        }
+    }
     HermesScaffold(
         title = { Text(stringResource(R.string.settings_sec_connection)) },
         navigationIcon = onOpenDrawer?.let { NavIcon.Menu(it) } ?: NavIcon.Back(onBack),
@@ -94,7 +121,7 @@ internal fun SettingsConnectionPage(
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 SettingsGroupHeader(title = stringResource(R.string.settings_connection_group_profiles))
                 ConnectionSection(
@@ -113,18 +140,29 @@ internal fun SettingsConnectionPage(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SettingsGroupHeader(title = stringResource(R.string.settings_connection_group_transport))
-                SshTunnelButton(baseUrl = state.baseUrl, onSaved = {})
+                val description =
+                    stringResource(
+                        if (advanced) {
+                            R.string.auth_add_gateway_options_expanded
+                        } else {
+                            R.string.auth_add_gateway_options_collapsed
+                        },
+                    )
+                TextButton(
+                    onClick = { advanced = !advanced },
+                    modifier = Modifier.fillMaxWidth().semantics { stateDescription = description },
+                ) {
+                    Text(stringResource(R.string.advanced_connection), Modifier.weight(1f))
+                    Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.rotate(if (advanced) 180f else 0f))
+                }
+                if (advanced) SshTunnelButton(baseUrl = state.baseUrl, onSaved = {})
             }
 
             Spacer(modifier = Modifier.height(2.dp))
 
             if (showLogout) {
                 Button(
-                    onClick = {
-                        viewModel.logout()
-                        onLogout()
-                    },
+                    onClick = viewModel::requestLogout,
                     modifier = Modifier.fillMaxWidth(),
                     colors =
                         ButtonDefaults.buttonColors(
@@ -132,7 +170,7 @@ internal fun SettingsConnectionPage(
                             contentColor = MaterialTheme.colorScheme.onErrorContainer,
                         ),
                 ) {
-                    Text(stringResource(R.string.settings_logout))
+                    Text(stringResource(R.string.sign_out))
                 }
             }
         }

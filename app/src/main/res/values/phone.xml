@@ -1,4 +1,9 @@
 <resources>
+    <string name="sign_out_title">Sign out of %1$s?</string>
+    <string name="sign_out_warning">Unsent messages on this phone will be discarded.</string>
+    <string name="stay_signed_in">Stay signed in</string>
+    <string name="sign_out">Sign out</string>
+    <string name="advanced_connection">Advanced connection</string>
     <string name="phone_hermes">Hermes</string>
     <string name="phone_sign_in">Connect to Hermes</string>
     <string name="phone_morning">Good morning</string>
