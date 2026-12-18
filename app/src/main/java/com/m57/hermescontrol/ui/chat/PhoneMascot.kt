@@ -22,37 +22,31 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.m57.hermescontrol.data.local.AuthManager
-import com.m57.hermescontrol.theme.CatBlush
-import com.m57.hermescontrol.theme.CatCoat
 import com.m57.hermescontrol.theme.CatCoats
-import com.m57.hermescontrol.theme.CatEye
-import com.m57.hermescontrol.theme.CatNose
-import com.m57.hermescontrol.theme.CatShade
-import com.m57.hermescontrol.theme.CatShadow
-import com.m57.hermescontrol.theme.CatShine
-import com.m57.hermescontrol.theme.CatSoftShine
 import com.m57.hermescontrol.theme.CatSparkle
 import com.m57.hermescontrol.theme.CatWave
 import com.m57.hermescontrol.theme.CatZ
@@ -129,76 +123,7 @@ internal fun newBotCat(
     return cat to (cat - preferred).mod(CAT_COUNT)
 }
 
-/** Precomputed paths on a 100-unit square, so drawing a frame allocates nothing. */
-private class CatArt(
-    val coat: CatCoat,
-) {
-    val hermes = coat.gold != null
-    val head = Path().apply { addOval(Rect(10f, 28f, 90f, 88f)) }
-    val earLeft = ear(mirror = false, inner = false)
-    val earRight = ear(mirror = true, inner = false)
-    val innerLeft = ear(mirror = false, inner = true)
-    val innerRight = ear(mirror = true, inner = true)
-    val mouth =
-        Path().apply {
-            moveTo(50f, 69.5f)
-            quadraticTo(48.6f, 74.2f, 45f, 72.4f)
-            moveTo(50f, 69.5f)
-            quadraticTo(51.4f, 74.2f, 55f, 72.4f)
-        }
-    val nose =
-        Path().apply {
-            moveTo(46.6f, 65.6f)
-            quadraticTo(50f, 64.4f, 53.4f, 65.6f)
-            quadraticTo(51.4f, 69.6f, 50f, 69.6f)
-            quadraticTo(48.6f, 69.6f, 46.6f, 65.6f)
-            close()
-        }
-    val closedEyes =
-        Path().apply {
-            moveTo(29.5f, 60f)
-            quadraticTo(35f, 65f, 40.5f, 60f)
-            moveTo(59.5f, 60f)
-            quadraticTo(65f, 65f, 70.5f, 60f)
-        }
-
-    // Happy eyes: two little upward "^^" domes.
-    val happyEyes =
-        Path().apply {
-            moveTo(28f, 62f)
-            quadraticTo(35f, 53f, 42f, 62f)
-            moveTo(58f, 62f)
-            quadraticTo(65f, 53f, 72f, 62f)
-        }
-    val whiskers =
-        Path().apply {
-            moveTo(4f, 62f)
-            lineTo(16f, 64.5f)
-            moveTo(4f, 70f)
-            lineTo(16f, 69f)
-            moveTo(96f, 62f)
-            lineTo(84f, 64.5f)
-            moveTo(96f, 70f)
-            lineTo(84f, 69f)
-        }
-    val stripes =
-        Path().apply {
-            addRoundRect(roundRect(48.4f, 28f, 51.6f, 40f))
-            addRoundRect(roundRect(41.5f, 29.5f, 44.5f, 37.5f))
-            addRoundRect(roundRect(55.5f, 29.5f, 58.5f, 37.5f))
-            addRoundRect(roundRect(8f, 54f, 19f, 57f))
-            addRoundRect(roundRect(8f, 60f, 17f, 63f))
-            addRoundRect(roundRect(81f, 54f, 92f, 57f))
-            addRoundRect(roundRect(83f, 60f, 92f, 63f))
-        }
-    val toes =
-        Path().apply {
-            for (x in floatArrayOf(7f, 11f)) {
-                moveTo(x, 88f)
-                lineTo(x, 91f)
-            }
-        }
-
+private object CatArt {
     // A four-point sparkle centred on the origin, drawn beside the head while the bot works.
     val sparkle =
         Path().apply {
@@ -219,56 +144,13 @@ private class CatArt(
             lineTo(7f, 11f)
         }
 
-    // A tail curled around the paw on a few coats.
-    val tail = if (coat.tail) tailCurl() else null
-    val outline = Stroke(width = 2.4f, cap = StrokeCap.Round)
-    val fine = Stroke(width = 1.6f, cap = StrokeCap.Round)
-    val hair = Stroke(width = 1.1f, cap = StrokeCap.Round)
-    val eyelid = Stroke(width = 2.2f, cap = StrokeCap.Round)
-    val tailStroke = Stroke(width = 8.5f, cap = StrokeCap.Round)
-    val tailLine = Stroke(width = 1.6f, cap = StrokeCap.Round)
     val zStroke = Stroke(width = 2.2f, cap = StrokeCap.Round)
     val waveStroke = Stroke(width = 1.5f, cap = StrokeCap.Round)
-
-    private fun roundRect(
-        left: Float,
-        top: Float,
-        right: Float,
-        bottom: Float,
-    ) = RoundRect(left, top, right, bottom, CornerRadius((right - left).coerceAtMost(bottom - top) / 2f))
-
-    private fun ear(
-        mirror: Boolean,
-        inner: Boolean,
-    ): Path {
-        fun x(v: Float) = if (mirror) 100f - v else v
-        return Path().apply {
-            if (inner) {
-                moveTo(x(21f), 41f)
-                lineTo(x(22.5f), 23f)
-                quadraticTo(x(23.5f), 19.5f, x(27f), 21.5f)
-                lineTo(x(37f), 31f)
-            } else {
-                moveTo(x(13f), 50f)
-                lineTo(x(16.5f), 17f)
-                quadraticTo(x(18f), 10f, x(25f), 14f)
-                lineTo(x(45f), 31f)
-            }
-            close()
-        }
-    }
-
-    private fun tailCurl(): Path =
-        Path().apply {
-            moveTo(22f, 74f)
-            cubicTo(4f, 80f, 3f, 96f, 20f, 96f)
-            cubicTo(30f, 96f, 33f, 90f, 28f, 87f)
-        }
 }
 
 /**
  * A bot's cat. [cat] comes from [assignCats] or [newBotCat]. Idle cats breathe and blink, working
- * cats tap their paws and twinkle, listening cats prick their ears, and offline cats doze under a
+ * cats bob and twinkle, listening cats prick their ears, and offline cats doze under a
  * drifting "z". Nothing moves when animations are off or the screen isn't in front. [phaseOverride]
  * pins the loop to one phase, for previews only.
  */
@@ -280,7 +162,9 @@ internal fun PhoneMascot(
     modifier: Modifier,
     phaseOverride: Float? = null,
 ) {
-    val art = remember(cat) { CatArt(CatCoats[cat.mod(CatCoats.size)]) }
+    val coat = CatCoats[cat.mod(CatCoats.size)]
+    val open = ImageBitmap.imageResource(coat.open)
+    val closed = ImageBitmap.imageResource(coat.closed)
     val seed = remember(cat, name) { phaseSeed(cat, name) }
     val blink = remember(cat, name) { blinkTimes(cat, name) }
     val resumed =
@@ -300,33 +184,60 @@ internal fun PhoneMascot(
         } else {
             null
         }
+
+    fun progress() = phaseOverride ?: phase?.let { (it.value + seed) % 1f } ?: 0f
+
     Canvas(
         modifier
-            .alpha(if (state == MascotState.Offline) 0.55f else 1f)
-            .semantics { contentDescription = name },
-    ) {
-        val p = phaseOverride ?: ((phase?.value ?: 0f) + seed) % 1f
-        val wave = sin(p * 2f * PI.toFloat())
-        val unit = size.minDimension / 100f
-        val bob =
-            when (state) {
-                MascotState.Idle -> sin(p * 4f * PI.toFloat()) * 0.9f
-                MascotState.Happy -> -abs(wave) * 2.4f
-                else -> 0f
-            }
-        translate((size.width - 100f * unit) / 2f, (size.height - 100f * unit) / 2f + bob * unit) {
-            scale(unit, unit, pivot = Offset.Zero) {
-                val tilt =
-                    when (state) {
-                        MascotState.Listening -> 5f + wave * 1.5f
-                        MascotState.Working -> wave * 1.2f
-                        MascotState.Idle -> spike(p, 0.2f, 0.08f) * 2.4f
-                        else -> 0f
+            .graphicsLayer {
+                alpha = if (state == MascotState.Offline) 0.55f else 1f
+                transformOrigin = TransformOrigin(0.5f, 0.9f)
+                val p = progress()
+                val wave = sin(p * 2f * PI.toFloat())
+                when (state) {
+                    MascotState.Idle -> {
+                        scaleY = 1f + 0.018f * sin(p * 4f * PI.toFloat())
+                        rotationZ = spike(p, 0.2f, 0.08f) * 2.4f
                     }
-                rotate(tilt, pivot = Offset(50f, 70f)) {
-                    // The Hermes cat sits a little smaller so its wings fit inside the square.
-                    val fit = if (art.hermes) 0.86f else 1f
-                    scale(fit, fit, pivot = Offset(50f, 58f)) { drawCat(art, state, p, wave, blink) }
+
+                    MascotState.Working -> {
+                        translationY = -abs(wave) * size.height * 0.025f
+                        rotationZ = wave * 1.2f
+                    }
+
+                    MascotState.Listening -> {
+                        scaleY = 1.035f + wave * 0.015f
+                        rotationZ = 4f + wave * 1.5f
+                    }
+
+                    MascotState.Happy -> {
+                        translationY = -abs(wave) * size.height * 0.04f
+                    }
+
+                    else -> {
+                        Unit
+                    }
+                }
+            }.semantics { contentDescription = name },
+    ) {
+        val p = progress()
+        val asleep = state == MascotState.Offline || (state == MascotState.Idle && blink.any { abs(p - it) < 0.012f })
+        val side = size.minDimension.toInt()
+        drawImage(
+            image = if (asleep) closed else open,
+            dstOffset = IntOffset((size.width.toInt() - side) / 2, (size.height.toInt() - side) / 2),
+            dstSize = IntSize(side, side),
+            filterQuality = FilterQuality.Medium,
+        )
+        val unit = size.minDimension / 100f
+        translate((size.width - side) / 2f, (size.height - side) / 2f) {
+            scale(unit, unit, pivot = Offset.Zero) {
+                val wave = sin(p * 2f * PI.toFloat())
+                when (state) {
+                    MascotState.Working -> drawSparkles(CatArt, wave)
+                    MascotState.Listening -> drawSoundWave(CatArt, wave)
+                    MascotState.Offline -> drawZs(CatArt, p)
+                    else -> Unit
                 }
             }
         }
@@ -364,165 +275,15 @@ private fun blinkTimes(
     return FloatArray(count) { 0.12f + slot * it + slot * (0.1f + random.nextFloat() * 0.6f) }
 }
 
-private fun DrawScope.drawCat(
-    art: CatArt,
-    state: MascotState,
-    p: Float,
-    wave: Float,
-    blink: FloatArray,
-) {
-    val coat = art.coat
-    // A soft ground shadow so the cat rests on the edge instead of floating.
-    drawOval(CatShadow, Offset(15f, 84f), Size(70f, 13f))
-
-    // Ears: a twitch now and then while idle, pricked and turned out while listening.
-    val twitch = if (state == MascotState.Idle) spike(p, 0.55f, 0.04f) * 9f else 0f
-    val perk = if (state == MascotState.Listening) 7f + wave * 2f else 0f
-    if (art.hermes) drawWings(art, if (state == MascotState.Working) wave else 0f)
-    rotate(-perk - twitch, pivot = Offset(28f, 38f)) { drawEar(art, art.earLeft, art.innerLeft, left = true) }
-    rotate(perk, pivot = Offset(72f, 38f)) { drawEar(art, art.earRight, art.innerRight, left = false) }
-
-    drawPath(art.head, coat.fur)
-    clipPath(art.head) {
-        coat.patch?.let { drawOval(it, Offset(2f, 18f), Size(38f, 34f)) }
-        coat.patchDark?.let { drawOval(it, Offset(66f, 26f), Size(30f, 24f)) }
-        coat.stripes?.let { drawPath(art.stripes, it) }
-        coat.muzzle?.let { drawOval(it, Offset(32f, 61f), Size(36f, 26f)) }
-        coat.mask?.let { drawOval(it, Offset(35f, 61f), Size(30f, 22f)) }
-        drawOval(CatShade, Offset(6f, 72f), Size(88f, 30f))
-        drawOval(CatSoftShine, Offset(25f, 33f), Size(18f, 8f))
-    }
-    drawPath(art.head, coat.line, style = art.outline)
-    coat.gold?.let {
-        drawCircle(it, 2.1f, Offset(50f, 33.5f))
-        drawCircle(it, 2.1f, Offset(45.2f, 38.5f))
-        drawCircle(it, 2.1f, Offset(54.8f, 38.5f))
-    }
-
-    // A tail curled around the paw on a few coats, tucked behind the paws.
-    art.tail?.let { tail ->
-        drawPath(tail, coat.fur, style = art.tailStroke)
-        drawPath(tail, coat.line, style = art.tailLine)
-    }
-
-    drawPath(art.whiskers, coat.line, alpha = 0.55f, style = art.hair)
-    drawOval(CatBlush, Offset(18f, 66f), Size(13f, 6.5f))
-    drawOval(CatBlush, Offset(69f, 66f), Size(13f, 6.5f))
-    drawEyes(art, state, p, blink)
-    drawPath(art.nose, CatNose)
-    drawPath(art.mouth, CatEye, style = art.fine)
-
-    // Paws resting on the edge; they take turns tapping while the bot works.
-    val tap = if (state == MascotState.Working) 2.8f else 0f
-    drawPaw(art, 29f, -tap * wave.coerceAtLeast(0f))
-    drawPaw(art, 53f, tap * wave.coerceAtMost(0f))
-
-    when (state) {
-        MascotState.Working -> drawSparkles(art, wave)
-        MascotState.Listening -> drawSoundWave(art, wave)
-        MascotState.Offline -> drawZs(art, p)
-        else -> Unit
-    }
-}
-
-private fun DrawScope.drawEar(
-    art: CatArt,
-    ear: Path,
-    inner: Path,
-    left: Boolean,
-) {
-    val coat = art.coat
-    drawPath(ear, if (left) coat.patch ?: coat.ear else coat.ear)
-    drawPath(inner, coat.earInner)
-    drawPath(ear, coat.line, style = art.outline)
-}
-
-private fun DrawScope.drawWings(
-    art: CatArt,
-    flap: Float,
-) {
-    val gold = art.coat.gold ?: return
-    for (side in 0..1) {
-        val mirror = side == 1
-        val anchor = Offset(if (mirror) 84f else 16f, 50f)
-        // Three feathers fanning out and up from the side of the head, like a messenger's winged cap.
-        for (i in 0..2) {
-            val angle = (14f + i * 24f + flap * 12f) * if (mirror) -1f else 1f
-            rotate(angle, pivot = anchor) {
-                val length = 24f - i * 4f
-                val topLeft = Offset(if (mirror) anchor.x - 2f else anchor.x - length + 2f, anchor.y - 4f)
-                drawOval(gold, topLeft, Size(length, 8f))
-                drawOval(art.coat.line, topLeft, Size(length, 8f), style = art.fine)
-            }
-        }
-    }
-}
-
-private fun DrawScope.drawEyes(
-    art: CatArt,
-    state: MascotState,
-    p: Float,
-    blink: FloatArray,
-) {
-    if (state == MascotState.Offline) {
-        drawPath(art.closedEyes, CatEye, style = art.eyelid)
-        return
-    }
-    if (state == MascotState.Happy) {
-        drawPath(art.happyEyes, CatEye, style = art.eyelid)
-        return
-    }
-    val open =
-        when (state) {
-            MascotState.Idle -> 1f - blink.maxOf { spike(p, it, 0.03f) }
-            else -> 1f
-        }
-    if (open < 0.3f) {
-        drawPath(art.closedEyes, CatEye, style = art.eyelid)
-        return
-    }
-    val wide = if (state == MascotState.Listening) 1.12f else 1f
-    // Working cats look down at what they're typing.
-    val look = if (state == MascotState.Working) 1.6f else 0f
-    for (cx in floatArrayOf(35f, 65f)) {
-        val w = 14f * wide
-        val h = 16f * wide * open
-        val top = 60.5f + look - h / 2f
-        val iris = art.coat.iris
-        if (iris != null) {
-            drawOval(iris, Offset(cx - w / 2f, top), Size(w, h))
-            drawOval(CatEye, Offset(cx - w * 0.22f, top + h * 0.08f), Size(w * 0.44f, h * 0.84f))
-        } else {
-            drawOval(CatEye, Offset(cx - w / 2f, top), Size(w, h))
-        }
-        drawCircle(CatShine, 2.7f * wide, Offset(cx + 2.4f, top + h * 0.3f))
-        drawCircle(CatShine, 1.3f * wide, Offset(cx - 2.8f, top + h * 0.72f))
-    }
-}
-
-private fun DrawScope.drawPaw(
-    art: CatArt,
-    left: Float,
-    lift: Float,
-) {
-    val coat = art.coat
-    val color = coat.muzzle ?: coat.fur
-    translate(left, lift) {
-        drawOval(color, Offset(0f, 80f), Size(18f, 13f))
-        drawOval(coat.line, Offset(0f, 80f), Size(18f, 13f), style = art.outline)
-        drawPath(art.toes, coat.line, style = art.hair)
-    }
-}
-
 private fun DrawScope.drawSparkles(
     art: CatArt,
     wave: Float,
 ) {
     val twinkle = 0.4f + 0.6f * (0.5f + 0.5f * wave)
-    translate(80f, 24f) {
+    translate(91f, 18f) {
         rotate(18f * wave, pivot = Offset.Zero) { drawPath(art.sparkle, CatSparkle, alpha = twinkle) }
     }
-    translate(16f, 20f) {
+    translate(10f, 15f) {
         rotate(-18f * wave, pivot = Offset.Zero) { drawPath(art.sparkle, CatSparkle, alpha = 1f - twinkle) }
     }
 }
@@ -537,7 +298,7 @@ private fun DrawScope.drawSoundWave(
         startAngle = -50f,
         sweepAngle = 100f,
         useCenter = false,
-        topLeft = Offset(72f, 6f),
+        topLeft = Offset(78f, 2f),
         size = Size(20f, 20f),
         alpha = 0.25f + 0.55f * pulse,
         style = art.waveStroke,
@@ -547,7 +308,7 @@ private fun DrawScope.drawSoundWave(
         startAngle = -50f,
         sweepAngle = 100f,
         useCenter = false,
-        topLeft = Offset(77f, 11f),
+        topLeft = Offset(83f, 7f),
         size = Size(13f, 13f),
         alpha = 0.25f + 0.55f * (1f - pulse),
         style = art.waveStroke,
@@ -562,8 +323,8 @@ private fun DrawScope.drawZs(
     for (k in 0..1) {
         val t = (p + k * 0.5f) % 1f
         val alpha = (1f - t) * (if (k == 0) 0.6f else 0.45f)
-        val x = 62f + k * 12f + 3f * sin((p + k * 0.5f) * 2f * PI.toFloat())
-        val y = 34f - t * 22f
+        val x = 74f + k * 12f + 3f * sin((p + k * 0.5f) * 2f * PI.toFloat())
+        val y = 23f - t * 21f
         val s = if (k == 0) 1f else 0.72f
         translate(x, y) {
             scale(s, s, pivot = Offset.Zero) {
