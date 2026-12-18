@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-private val panelFence = Regex("""```(?:hermes-ui(?:[ \t]+[^`]*|\{[^`]*})?|json)""")
+private val panelFence = Regex("""```(?:hermes-ui(?:[ \t]+[^`]*|\{[^`]*\})?|json)""")
 private const val MAX_PANEL_LENGTH = 16_384
 
 /** Pure data. Only the app supplies event handlers, reply destinations and button labels. */
