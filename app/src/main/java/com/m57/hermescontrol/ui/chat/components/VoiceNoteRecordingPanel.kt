@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.m57.hermescontrol.R
+import com.m57.hermescontrol.theme.Motion
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -107,9 +109,9 @@ internal fun VoiceNoteRecordingPanel(
         }
     }
     // Telegram blinks the record dot on a 1200 ms cycle.
-    val blink = rememberInfiniteTransition(label = "voice_dot")
-    val dotAlpha by
-        blink.animateFloat(
+    val blink = if (Motion.reduced()) null else rememberInfiniteTransition(label = "voice_dot")
+    val dotAlpha =
+        blink?.animateFloat(
             initialValue = 1f,
             targetValue = 0.35f,
             animationSpec = infiniteRepeatable(tween(600, easing = LinearEasing), RepeatMode.Reverse),
@@ -117,8 +119,8 @@ internal fun VoiceNoteRecordingPanel(
         )
     // ...and nudges the cancel hint ±6 dp while the gesture is idle (Telegram
     // moves it 3 dp / 250 ms), so the slide affordance announces itself.
-    val nudgeDp by
-        blink.animateFloat(
+    val nudgeDp =
+        blink?.animateFloat(
             initialValue = -6f,
             targetValue = 6f,
             animationSpec = infiniteRepeatable(tween(1000, easing = LinearEasing), RepeatMode.Reverse),
@@ -140,7 +142,11 @@ internal fun VoiceNoteRecordingPanel(
                 modifier =
                     Modifier
                         .size(12.dp)
-                        .background(MaterialTheme.colorScheme.error.copy(alpha = dotAlpha), CircleShape),
+                        .graphicsLayer { alpha = dotAlpha?.value ?: 1f }
+                        .background(
+                            MaterialTheme.colorScheme.error,
+                            CircleShape,
+                        ),
             )
         }
         Spacer(modifier = Modifier.width(6.dp))
@@ -185,7 +191,7 @@ internal fun VoiceNoteRecordingPanel(
                             .requiredWidth(IntrinsicSize.Max)
                             .offset {
                                 val shift = -containerWidthPx * 0.25f * (1f - progress)
-                                val nudge = nudgeDp * density.density * progress
+                                val nudge = (nudgeDp?.value ?: 0f) * density.density * progress
                                 IntOffset((shift + nudge).roundToInt(), 0)
                             }.alpha(progress),
                     verticalAlignment = Alignment.CenterVertically,

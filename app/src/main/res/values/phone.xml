@@ -23,6 +23,7 @@
     <string name="phone_card_instructions">Set up interactive replies</string>
     <string name="phone_card_help">Add instructions to your draft so Hermes can create forms, comparisons and itineraries in this chat.</string>
     <string name="phone_card_add">Add to draft</string>
+    <string name="phone_card_added">Added to draft</string>
     <string name="phone_network">If your dashboard is on a private network, connect to your VPN before entering its URL.</string>
     <string name="phone_screen">View Hermes’s screen</string>
     <string name="phone_keyboard">Open keyboard</string>

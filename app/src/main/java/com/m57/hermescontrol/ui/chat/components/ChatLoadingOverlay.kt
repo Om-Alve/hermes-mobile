@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.m57.hermescontrol.R
+import com.m57.hermescontrol.theme.Motion
 import com.m57.hermescontrol.ui.common.ExpressiveCircularProgressIndicator as CircularProgressIndicator
 
 /** Full-screen semi-transparent overlay shown during initial session load. */
@@ -27,8 +28,8 @@ import com.m57.hermescontrol.ui.common.ExpressiveCircularProgressIndicator as Ci
 fun ChatLoadingOverlay(isLoading: Boolean) {
     AnimatedVisibility(
         visible = isLoading,
-        enter = fadeIn(),
-        exit = fadeOut(),
+        enter = fadeIn(Motion.reveal()),
+        exit = fadeOut(Motion.quick()),
         modifier = Modifier.fillMaxSize(),
     ) {
         Box(
