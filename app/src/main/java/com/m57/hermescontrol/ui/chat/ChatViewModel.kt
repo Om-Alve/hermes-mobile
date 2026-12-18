@@ -2617,6 +2617,9 @@ class ChatViewModel(
         if (receipt.sessionId == _uiState.value.currentSessionId) drainPendingQueue()
     }
 
+    private val acceptedSendState = MutableStateFlow(false)
+    internal val hasAcceptedSend = acceptedSendState.asStateFlow()
+
     private fun settleOutgoingResult(
         requestId: String,
         method: String,
@@ -2628,6 +2631,7 @@ class ChatViewModel(
         val accepted = isAcceptedOutgoingStatus(method, status)
         when {
             accepted -> {
+                acceptedSendState.value = true
                 // #1427: a gateway-queued prompt belongs to a future turn, not the
                 // completion currently on screen. Keep it live until that turn is verified.
                 val receipt = sendStore.all().firstOrNull { it.id == messageId }
