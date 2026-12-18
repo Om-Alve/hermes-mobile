@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.m57.hermescontrol.R
 import com.m57.hermescontrol.data.model.ProfileInfo
 import com.m57.hermescontrol.theme.MessengerTheme
+import com.m57.hermescontrol.theme.phoneEntrance
 
 /**
  * The empty conversation for a bot with no messages yet: a large idle cat, a "Hi, I'm <name>"

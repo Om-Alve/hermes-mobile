@@ -61,6 +61,7 @@ data class PromptSubmitParams(
     @SerialName("surface") val surface: String? = null,
     @SerialName("voice_context") val voiceContext: String? = null,
     @SerialName("voice_turn") val voiceTurn: Boolean? = null,
+    @SerialName("api_text") val apiText: String? = null,
 )
 
 /** A staged gateway image, bound to this turn only on the session-authority route. */

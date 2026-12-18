@@ -1,4 +1,9 @@
 <resources>
+    <string name="sign_out_title">Sign out of %1$s?</string>
+    <string name="sign_out_warning">Unsent messages on this phone will be discarded.</string>
+    <string name="stay_signed_in">Stay signed in</string>
+    <string name="sign_out">Sign out</string>
+    <string name="advanced_connection">Advanced connection</string>
     <string name="phone_hermes">Hermes</string>
     <string name="phone_sign_in">Connect to Hermes</string>
     <string name="phone_morning">Good morning</string>
@@ -12,7 +17,7 @@
         <item>Change a booking</item>
     </string-array>
     <string name="phone_message">Message</string>
-    <string name="phone_alerts">Reply and approval notifications</string>
+    <string name="phone_alerts">Notifications in Android</string>
     <string name="phone_activity">Activity</string>
     <string name="phone_working">Working…</string>
     <string name="phone_writing">Writing a reply…</string>
@@ -23,6 +28,7 @@
     <string name="phone_card_instructions">Set up interactive replies</string>
     <string name="phone_card_help">Add instructions to your draft so Hermes can create forms, comparisons and itineraries in this chat.</string>
     <string name="phone_card_add">Add to draft</string>
+    <string name="phone_card_added">Added to draft</string>
     <string name="phone_network">Connect to your dashboard over the same network or a trusted VPN.</string>
     <string name="phone_screen">View Hermes’s screen</string>
     <string name="phone_keyboard">Open keyboard</string>
@@ -61,7 +67,12 @@
     <string name="phone_bot_name_example">Work</string>
     <string name="phone_bot_help">It gets its own chat and memory, and starts with this bot’s model and keys.</string>
     <string name="phone_bot_create">Create</string>
-    <string name="phone_bot_rename">Rename</string>
+    <string name="phone_bot_rename">Rename on this phone</string>
+    <string name="phone_bot_open_failed">Couldn’t open this bot.</string>
+    <string name="phone_bot_create_failed">Couldn’t create this bot.</string>
+    <string name="phone_bot_created_failed">Bot created. Couldn’t open it.</string>
+    <string name="phone_bot_retry_open">Try opening again</string>
+    <string name="phone_bot_back">Back to Bots</string>
     <string name="phone_bot_load_failed">Couldn’t load the bot list.</string>
     <string name="phone_bots">Bots</string>
     <string name="phone_bots_back">Back to bots</string>

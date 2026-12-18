@@ -832,7 +832,7 @@ fun ChatScreen(
         }
 
         if (showScreen) AgentScreen { showScreen = false }
-        if (showSettings) {
+        if (showSettings && NavigationController.backStack?.lastOrNull() == com.m57.hermescontrol.ChatScreen) {
             PhoneSettings(
                 locked = profileLocked,
                 connectionStatus = state.connectionStatus,
@@ -845,8 +845,7 @@ fun ChatScreen(
                     inputState.appendSharedComposerDraft(text)
                     showSettings = false
                 },
-                botName = bots.current.name,
-                botCat = bots.current.cat,
+                bot = bots.current,
             )
         }
 

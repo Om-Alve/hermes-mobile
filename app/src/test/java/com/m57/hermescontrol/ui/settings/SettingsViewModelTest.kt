@@ -2,6 +2,7 @@ package com.m57.hermescontrol.ui.settings
 
 import com.m57.hermescontrol.data.config.ConnectionProfile
 import com.m57.hermescontrol.data.local.AuthManager
+import com.m57.hermescontrol.data.local.SessionListCacheStore
 import com.m57.hermescontrol.data.model.BusySendMode
 import com.m57.hermescontrol.data.model.SessionStatsResponse
 import com.m57.hermescontrol.data.model.StatusResponse
@@ -9,6 +10,9 @@ import com.m57.hermescontrol.data.model.VoiceInputMode
 import com.m57.hermescontrol.data.remote.ApiClient
 import com.m57.hermescontrol.data.remote.HermesApiService
 import com.m57.hermescontrol.data.session.ProfileSwitchCoordinator
+import com.m57.hermescontrol.data.session.SessionAttentionStore
+import com.m57.hermescontrol.data.tunnel.SshTunnelController
+import com.m57.hermescontrol.data.ws.HermesWsClient
 import com.m57.hermescontrol.theme.ThemePreference
 import com.m57.hermescontrol.theme.ThemePreset
 import io.mockk.coEvery
@@ -18,6 +22,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkAll
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -28,6 +33,8 @@ import kotlinx.coroutines.test.setMain
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import retrofit2.Response
@@ -148,6 +155,43 @@ class SettingsViewModelTest {
     fun tearDown() {
         Dispatchers.resetMain()
         unmockkAll()
+    }
+
+    @Test
+    fun logoutRequiresConfirmationAndStopsConnectionsBeforeClearingCredentials() {
+        val vm = createViewModel()
+        mockkObject(HermesWsClient, SshTunnelController, SessionListCacheStore, SessionAttentionStore)
+        every { HermesWsClient.disconnect(true) } returns Unit
+        every { SshTunnelController.stop() } returns Unit
+        every { AuthManager.setSessionCookie(null) } returns Unit
+        every { AuthManager.setWsAuthParam(any()) } returns Unit
+        every { SessionListCacheStore.clear() } returns Unit
+        every { SessionAttentionStore.clearAll() } returns Unit
+
+        val initial = vm.uiState.value
+        vm.requestLogout()
+        vm.cancelLogout()
+        assertFalse(vm.confirmLogout())
+        assertEquals(initial, vm.uiState.value)
+        verify(exactly = 0) {
+            HermesWsClient.disconnect(any())
+            SshTunnelController.stop()
+            AuthManager.setToken(null)
+            AuthManager.setSessionCookie(null)
+            SessionListCacheStore.clear()
+            SessionAttentionStore.clearAll()
+        }
+
+        vm.requestLogout()
+        assertTrue(vm.confirmLogout())
+        assertFalse(vm.confirmLogout())
+        verifyOrder {
+            HermesWsClient.disconnect(true)
+            SshTunnelController.stop()
+            AuthManager.setToken(null)
+            AuthManager.setSessionCookie(null)
+        }
+        verify(exactly = 1) { HermesWsClient.disconnect(true) }
     }
 
     @Test

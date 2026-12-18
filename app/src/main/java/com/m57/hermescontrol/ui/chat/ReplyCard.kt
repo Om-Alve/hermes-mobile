@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-private const val UI_FENCE = "```hermes-ui"
+private val panelFence = Regex("""```(?:hermes-ui(?:[ \t]+[^`]*|\{[^`]*})?|json)""")
 private const val MAX_PANEL_LENGTH = 16_384
 
 /** Pure data. Only the app supplies event handlers, reply destinations and button labels. */
@@ -169,10 +169,11 @@ private fun ReplyBlock.valid(): Boolean =
     }
 
 internal fun parseReplyCard(text: String): ReplyCard? {
-    if (text.length > MAX_PANEL_LENGTH || !text.trimStart().startsWith(UI_FENCE)) return null
+    if (text.length > MAX_PANEL_LENGTH) return null
     val source = text.trim().replace("\r\n", "\n")
-    if (!source.startsWith("$UI_FENCE\n") || !source.endsWith("\n```")) return null
-    val data = source.removePrefix("$UI_FENCE\n").removeSuffix("\n```")
+    if (!panelFence.matches(source.substringBefore('\n').trimEnd())) return null
+    if (source.substringAfterLast('\n').trim() != "```") return null
+    val data = source.substringAfter('\n').substringBeforeLast('\n')
     if ("```" in data) return null
     val card =
         try {
@@ -201,7 +202,7 @@ internal fun replyParts(
     text: String,
     streaming: Boolean = false,
 ): List<ReplyPart> {
-    if (UI_FENCE !in text || text.length > 65_536) return listOf(ReplyPart.Prose(text))
+    if (text.length > 65_536 || ("```hermes-ui" !in text && "```json" !in text)) return listOf(ReplyPart.Prose(text))
     val lines = text.replace("\r\n", "\n").split('\n')
     val result = mutableListOf<ReplyPart>()
     var start = 0
@@ -213,17 +214,17 @@ internal fun replyParts(
         if (value.isNotBlank()) result.add(ReplyPart.Prose(value))
     }
     while (index < lines.size && panels < 6) {
-        val line = lines[index]
+        val line = lines[index].trim()
         if (!line.startsWith("```")) {
             index++
             continue
         }
         val open = index++
         val marker = line.takeWhile { it == '`' }
-        while (index < lines.size && lines[index].trimEnd() != marker) index++
-        if (line.trimEnd() == UI_FENCE) {
+        while (index < lines.size && lines[index].trim() != marker) index++
+        if (panelFence.matches(line)) {
             if (index == lines.size) {
-                if (streaming) {
+                if (streaming && line != "```json") {
                     prose(open)
                     return result
                 }
@@ -244,7 +245,7 @@ internal fun replyParts(
 }
 
 internal fun searchableReplyText(text: String): String {
-    if (UI_FENCE !in text) return text
+    if ("```hermes-ui" !in text && "```json" !in text) return text
     return replyParts(text).joinToString("\n") {
         when (it) {
             is ReplyPart.Panel -> it.card.readableText()

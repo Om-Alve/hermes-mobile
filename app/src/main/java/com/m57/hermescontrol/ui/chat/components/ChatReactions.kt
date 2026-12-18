@@ -110,6 +110,6 @@ fun FloatingHeart(
         modifier =
             Modifier
                 .offset(x = horizontalOffset, y = offsetY.value.dp)
-                .graphicsLayer(alpha = alpha.value),
+                .graphicsLayer { this.alpha = alpha.value },
     )
 }

@@ -11,12 +11,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,18 +37,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -59,31 +60,34 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.navigation3.runtime.NavKey
 import com.m57.hermescontrol.BuildConfig
 import com.m57.hermescontrol.NavigationController
+import com.m57.hermescontrol.PhoneBotsScreen
 import com.m57.hermescontrol.R
 import com.m57.hermescontrol.SettingsConnection
 import com.m57.hermescontrol.SettingsSecurity
@@ -92,11 +96,13 @@ import com.m57.hermescontrol.data.model.ProfileInfo
 import com.m57.hermescontrol.data.ws.ConnectionStatus
 import com.m57.hermescontrol.theme.LocalHermesStatusColors
 import com.m57.hermescontrol.theme.MessengerTheme
+import com.m57.hermescontrol.theme.Spacing
+import com.m57.hermescontrol.theme.phoneEntrance
 import com.m57.hermescontrol.ui.chat.fullbleed.FullBleedToolRow
 import com.m57.hermescontrol.ui.chat.fullbleed.isHiddenTool
 import com.m57.hermescontrol.ui.chat.fullbleed.toolStatusLabelRes
 import com.m57.hermescontrol.ui.common.HermesTooltip
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -288,44 +294,54 @@ internal fun HermesMark(
 internal const val MARK_GRID = 48f * 0.86f
 internal val MARK_RINGS = listOf(0f to 1, 6f to 6, 12f to 12, 17f to 18)
 
+private val optionIconSize = 22.dp
+private val optionGap = Spacing.md
+private val optionTextInset = Spacing.lg + optionIconSize + optionGap
+
 @Composable
 private fun OptionRow(
     icon: ImageVector,
     title: String,
     onClick: () -> Unit,
+) = OptionRow(icon, title, Icons.AutoMirrored.Outlined.KeyboardArrowRight, onClick = onClick)
+
+@Composable
+private fun OptionRow(
+    icon: ImageVector,
+    title: String,
+    trailing: ImageVector,
+    expanded: Boolean? = null,
+    onClick: () -> Unit,
 ) {
+    val description =
+        expanded?.let {
+            stringResource(
+                if (it) R.string.auth_add_gateway_options_expanded else R.string.auth_add_gateway_options_collapsed,
+            )
+        }
+    val angle by animateFloatAsState(
+        targetValue = if (expanded == true) 180f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "Disclosure",
+    )
     Row(
         Modifier
             .fillMaxWidth()
+            .semantics { if (description != null) stateDescription = description }
             .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = 56.dp)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = Spacing.lg, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(optionGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription = null, modifier = Modifier.size(optionIconSize))
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         Icon(
-            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            trailing,
+            modifier = Modifier.rotate(angle),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-}
-
-@Composable
-internal fun Modifier.phoneEntrance(step: Int = 0): Modifier {
-    // Previews capture one frame, so they show the settled layout instead of the first faded frame.
-    if (!ValueAnimator.areAnimatorsEnabled() || LocalInspectionMode.current) return this
-    val progress = remember { Animatable(0f) }
-    val spec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    LaunchedEffect(progress) {
-        delay(step * 35L)
-        progress.animateTo(1f, spec)
-    }
-    return graphicsLayer {
-        alpha = progress.value
-        translationY = 10.dp.toPx() * (1f - progress.value)
     }
 }
 
@@ -336,7 +352,7 @@ private fun SettingsGroup(
 ) {
     Surface(
         modifier = Modifier.phoneEntrance(step),
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(Modifier.animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec())) { content() }
@@ -346,8 +362,7 @@ private fun SettingsGroup(
 @Composable
 private fun SettingsIdentity(
     status: ConnectionStatus,
-    botName: String,
-    cat: Int,
+    bot: PhoneBot,
 ) {
     val label =
         when (status) {
@@ -363,14 +378,14 @@ private fun SettingsIdentity(
     val mascotState = if (status == ConnectionStatus.CONNECTED) MascotState.Idle else MascotState.Offline
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PhoneMascot(cat, botName, mascotState, Modifier.size(52.dp))
+        BotPortrait(bot, 52.dp, mascotState)
         Column {
-            Text(botName, style = MaterialTheme.typography.titleLarge)
+            Text(bot.name, style = MaterialTheme.typography.titleLarge)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Spacer(Modifier.size(8.dp).background(dot, CircleShape))
@@ -388,22 +403,31 @@ internal fun PhoneSettings(
     onDismiss: () -> Unit,
     onScreen: () -> Unit,
     onDraftInstructions: (String) -> Unit,
-    botName: String = stringResource(R.string.phone_hermes),
-    botCat: Int = HERMES_CAT,
+    bot: PhoneBot,
 ) {
     val context = LocalContext.current
-    var showHelp by remember { mutableStateOf(false) }
+    var showHelp by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val sheetState =
+        rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
+
+    fun navigate(destination: NavKey) {
+        scope.launch {
+            sheetState.hide()
+            if (destination == PhoneBotsScreen) onDismiss()
+            NavigationController.navigateTo(destination)
+        }
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
-        sheetState =
-            rememberBottomSheetState(
-                initialValue = SheetValue.Hidden,
-                enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-            ),
+        sheetState = sheetState,
     ) {
         LazyColumn(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -428,25 +452,31 @@ internal fun PhoneSettings(
                     }
                 }
             }
-            item { SettingsIdentity(connectionStatus, botName, botCat) }
+            item { SettingsIdentity(connectionStatus, bot) }
             item {
                 SettingsGroup(step = 1) {
                     if (!locked) {
-                        OptionRow(Icons.Outlined.CloudQueue, stringResource(R.string.phone_server)) {
-                            onDismiss()
-                            NavigationController.navigateTo(SettingsConnection)
+                        OptionRow(Icons.Outlined.SmartToy, stringResource(R.string.phone_bots)) {
+                            navigate(PhoneBotsScreen)
                         }
-                        HorizontalDivider(Modifier.padding(start = 54.dp), thickness = Dp.Hairline)
+                        HorizontalDivider(Modifier.padding(start = optionTextInset), thickness = Dp.Hairline)
+                        OptionRow(Icons.Outlined.CloudQueue, stringResource(R.string.phone_server)) {
+                            navigate(SettingsConnection)
+                        }
+                        HorizontalDivider(Modifier.padding(start = optionTextInset), thickness = Dp.Hairline)
                     }
                     OptionRow(Icons.Outlined.Lock, stringResource(R.string.settings_sec_security)) {
-                        onDismiss()
-                        NavigationController.navigateTo(SettingsSecurity)
+                        navigate(SettingsSecurity)
                     }
                 }
             }
             item {
                 SettingsGroup(step = 2) {
-                    OptionRow(Icons.Outlined.Notifications, stringResource(R.string.phone_alerts)) {
+                    OptionRow(
+                        Icons.Outlined.Notifications,
+                        stringResource(R.string.phone_alerts),
+                        Icons.AutoMirrored.Outlined.OpenInNew,
+                    ) {
                         context.startActivity(
                             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                                 .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
@@ -457,15 +487,20 @@ internal fun PhoneSettings(
             item {
                 SettingsGroup(step = 3) {
                     OptionRow(Icons.Outlined.DesktopWindows, stringResource(R.string.phone_screen), onScreen)
-                    HorizontalDivider(Modifier.padding(start = 54.dp), thickness = Dp.Hairline)
-                    OptionRow(Icons.Outlined.AutoAwesome, stringResource(R.string.phone_card_instructions)) {
+                    HorizontalDivider(Modifier.padding(start = optionTextInset), thickness = Dp.Hairline)
+                    OptionRow(
+                        Icons.Outlined.AutoAwesome,
+                        stringResource(R.string.phone_card_instructions),
+                        Icons.Outlined.KeyboardArrowDown,
+                        expanded = showHelp,
+                    ) {
                         showHelp = !showHelp
                     }
                     if (showHelp) {
                         Text(
                             stringResource(R.string.phone_card_help),
                             style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(horizontal = 18.dp),
+                            modifier = Modifier.padding(horizontal = Spacing.lg),
                         )
                         Button(
                             onClick = {
