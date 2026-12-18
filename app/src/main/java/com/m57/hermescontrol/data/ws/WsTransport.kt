@@ -623,6 +623,14 @@ internal class WsTransport(
                         PromptSubmitParams(
                             sessionId = sessionId,
                             text = text,
+                            apiText =
+                                if (rpcChannel.sessionAuthority && surface == null &&
+                                    voiceContext == null && voiceTurn != true
+                                ) {
+                                    text.phoneApiText()
+                                } else {
+                                    null
+                                },
                             queued = queued.takeIf { it },
                             attachments = attachments,
                             submissionId = submissionId?.takeIf { it.isNotBlank() },

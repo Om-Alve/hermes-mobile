@@ -18,7 +18,9 @@ Tap **+** in the Bots list to create a bot. Each bot gets its own cat, and the d
 
 ## Let Hermes build a reply
 
-Tap the Hermes mark, choose **Set up interactive replies** and then **Add to draft**. Read the instructions, then send them as an ordinary message in this conversation, and send them again if Hermes forgets the format. Nothing changes on the gateway. You can also put the [same instructions](../app/src/main/res/raw/phone_ui.txt) in your agent’s own configuration.
+On gateways with session authority, the phone includes a short format guide in the model input for each ordinary chat prompt. This uses some context each turn and keeps the visible transcript unchanged, even after a new conversation or context compression. Older gateways need the manual setup below. Slash commands, live voice and messages that already include a `hermes-ui` fence skip the guide. Hermes still chooses how to respond.
+
+For the full set of controls, tap the Hermes mark, choose **Set up interactive replies** and then **Add to draft**. Review and send the [full instructions](../app/src/main/res/raw/phone_ui.txt) as an ordinary message.
 
 Try asking “Compare the two morning flights by price, show the stops in order, and let me choose one before we book.” Hermes can combine paragraphs, headings, facts, totals, timelines, bars, expandable details, single and multiple choices, editable fields and a button that opens its live screen. The app checks the JSON and draws it with native Android controls. A reply can hold up to six panels of up to sixteen blocks each, and anything it can’t read falls back to plain text.
 

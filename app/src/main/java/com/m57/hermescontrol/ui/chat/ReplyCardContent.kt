@@ -2,8 +2,13 @@
 
 package com.m57.hermescontrol.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,10 +20,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -28,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -37,13 +44,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.m57.hermescontrol.R
+import com.m57.hermescontrol.theme.Motion
 import com.m57.hermescontrol.ui.chat.display.LocalOpenScreen
+import kotlinx.coroutines.delay
 import com.m57.hermescontrol.ui.common.ExpressiveButton as Button
 
 /** Only settled assistant messages can offer draft editing. Gateway requests remain read-only here. */
@@ -117,15 +129,30 @@ internal fun ReplyCardContent(
                     is ReplyBlock.Details -> {
                         var expanded by rememberSaveable { mutableStateOf(false) }
                         val open = expanded || (query.isNotBlank() && block.text.contains(query, ignoreCase = true))
-                        Column(Modifier.animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec())) {
+                        val rotation by animateFloatAsState(if (open) 180f else 0f, Motion.nudge(), label = "details")
+                        val description =
+                            stringResource(
+                                if (open) R.string.analytics_details_expanded else R.string.analytics_details_collapsed,
+                            )
+                        Column {
                             Row(
-                                Modifier.fillMaxWidth().clickable { expanded = !expanded }.heightIn(min = 48.dp),
+                                Modifier
+                                    .fillMaxWidth()
+                                    .semantics { stateDescription = description }
+                                    .clickable {
+                                        expanded =
+                                            !expanded
+                                    }.heightIn(min = 48.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(block.label, Modifier.weight(1f), style = type.titleMedium)
-                                Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+                                Icon(Icons.Default.ExpandMore, null, Modifier.graphicsLayer { rotationZ = rotation })
                             }
-                            if (open) Text(block.text, style = type.bodyMedium)
+                            AnimatedVisibility(
+                                visible = open,
+                                enter = expandVertically(Motion.nudge()) + fadeIn(Motion.quick()),
+                                exit = shrinkVertically(Motion.nudge()) + fadeOut(Motion.quick()),
+                            ) { Text(block.text, style = type.bodyMedium) }
                         }
                     }
 
@@ -161,11 +188,25 @@ internal fun ReplyCardContent(
             }
             if (onDraft != null && card.blocks.any { it is ReplyBlock.Choice || it is ReplyBlock.Field }) {
                 val draft = card.draft(answers)
+                var lastAdded by rememberSaveable { mutableStateOf<String?>(null) }
+                var acknowledged by remember(answers) { mutableStateOf(false) }
+                if (acknowledged) {
+                    LaunchedEffect(answers) {
+                        delay(1800)
+                        acknowledged = false
+                    }
+                }
                 Button(
-                    onClick = { onDraft(draft) },
-                    enabled = draft.isNotBlank(),
+                    onClick = {
+                        if (draft != lastAdded) {
+                            lastAdded = draft
+                            acknowledged = true
+                            onDraft(draft)
+                        }
+                    },
+                    enabled = draft.isNotBlank() && draft != lastAdded,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.phone_card_add)) }
+                ) { Text(stringResource(if (acknowledged) R.string.phone_card_added else R.string.phone_card_add)) }
             }
         }
     }
@@ -178,13 +219,13 @@ private fun ChoiceInput(
     onChange: (String) -> Unit,
 ) {
     val selected = remember(answer) { answer.lines().toSet() }
-    Column {
+    Column(if (block.multiple) Modifier else Modifier.selectableGroup()) {
         Text(block.label, style = MaterialTheme.typography.titleMedium)
         block.options.forEach { option ->
             val checked = option in selected
             val highlight by animateColorAsState(
                 MaterialTheme.colorScheme.onSurface.copy(alpha = if (checked) 0.07f else 0f),
-                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                animationSpec = Motion.quick(),
                 label = "choice",
             )
             Row(
@@ -192,17 +233,16 @@ private fun ChoiceInput(
                     .fillMaxWidth()
                     .clip(MaterialTheme.shapes.medium)
                     .background(highlight)
-                    .toggleable(
-                        value = checked,
-                        role = if (block.multiple) Role.Checkbox else Role.RadioButton,
-                        onValueChange = { enabled ->
-                            val updated =
-                                when {
-                                    !enabled -> selected - option
-                                    block.multiple -> selected + option
-                                    else -> setOf(option)
-                                }
-                            onChange(block.options.filter { it in updated }.joinToString("\n"))
+                    .then(
+                        if (block.multiple) {
+                            Modifier.toggleable(checked, role = Role.Checkbox) { enabled ->
+                                val updated = if (enabled) selected + option else selected - option
+                                onChange(block.options.filter { it in updated }.joinToString("\n"))
+                            }
+                        } else {
+                            Modifier.selectable(checked, role = Role.RadioButton) {
+                                if (!checked) onChange(option)
+                            }
                         },
                     ).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,

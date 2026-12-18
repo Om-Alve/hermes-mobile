@@ -32,11 +32,11 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.m57.hermescontrol.R
 import com.m57.hermescontrol.theme.LocalSpacing
+import com.m57.hermescontrol.theme.Motion
 import kotlinx.coroutines.launch
 import com.m57.hermescontrol.ui.common.ExpressiveButton as Button
 import com.m57.hermescontrol.ui.common.ExpressiveOutlinedButton as OutlinedButton
@@ -220,37 +221,41 @@ fun EmptyState(
 // `LoadingState()` for centered/one-shot contexts (one-shot flows, dialog
 // interiors) where a spinner is still appropriate.
 
-/**
- * An animated shimmer [Brush] derived from the current theme's
- * `MaterialTheme.colorScheme.surfaceVariant`. Sweeps horizontally across the
- * canvas; offset driven by an infinite `1.2s` tween so the shimmer never
- * freezes. Theme-derived — works on light, dark, AMOLED, Material You.
- */
 @Composable
-private fun shimmerBrush(): Brush {
+private fun Modifier.shimmer(): Modifier {
     val base = MaterialTheme.colorScheme.surfaceVariant
     val highlight = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+    if (Motion.reduced()) return background(base)
     val transition = rememberInfiniteTransition(label = "shimmer")
     val widthPx =
         with(LocalDensity.current) {
             LocalConfiguration.current.screenWidthDp.dp
                 .toPx()
         }
-    val offset by transition.animateFloat(
-        initialValue = -widthPx,
-        targetValue = widthPx,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-        label = "shimmer_offset",
-    )
-    return Brush.linearGradient(
-        colors = listOf(base, highlight, base),
-        start = Offset(offset, 0f),
-        end = Offset(offset + widthPx, 0f),
-    )
+    val phase =
+        transition.animateFloat(
+            initialValue = -widthPx,
+            targetValue = widthPx,
+            animationSpec =
+                infiniteRepeatable(
+                    animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+            label = "shimmer_offset",
+        )
+    return drawWithCache {
+        val colors = listOf(base, highlight, base)
+        onDrawBehind {
+            val offset = phase.value
+            drawRect(
+                Brush.linearGradient(
+                    colors = colors,
+                    start = Offset(offset, 0f),
+                    end = Offset(offset + widthPx, 0f),
+                ),
+            )
+        }
+    }
 }
 
 @Composable
@@ -266,7 +271,7 @@ private fun ShimmerBox(
                 .height(height)
                 .fillMaxWidth(widthFraction)
                 .clip(shape)
-                .background(shimmerBrush()),
+                .shimmer(),
     )
 }
 

@@ -28,6 +28,7 @@
     <string name="phone_card_instructions">Set up interactive replies</string>
     <string name="phone_card_help">Add instructions to your draft so Hermes can create forms, comparisons and itineraries in this chat.</string>
     <string name="phone_card_add">Add to draft</string>
+    <string name="phone_card_added">Added to draft</string>
     <string name="phone_network">If your dashboard is on a private network, connect to your VPN before entering its URL.</string>
     <string name="phone_screen">View Hermes’s screen</string>
     <string name="phone_keyboard">Open keyboard</string>
@@ -66,7 +67,12 @@
     <string name="phone_bot_name_example">Work</string>
     <string name="phone_bot_help">It gets its own chat and memory, and starts with this bot’s model and keys.</string>
     <string name="phone_bot_create">Create</string>
-    <string name="phone_bot_rename">Rename</string>
+    <string name="phone_bot_rename">Rename on this phone</string>
+    <string name="phone_bot_open_failed">Couldn’t open this bot.</string>
+    <string name="phone_bot_create_failed">Couldn’t create this bot.</string>
+    <string name="phone_bot_created_failed">Bot created. Couldn’t open it.</string>
+    <string name="phone_bot_retry_open">Try opening again</string>
+    <string name="phone_bot_back">Back to Bots</string>
     <string name="phone_bot_load_failed">Couldn’t load the bot list.</string>
     <string name="phone_bots">Bots</string>
     <string name="phone_bots_back">Back to bots</string>
