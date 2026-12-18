@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -64,6 +66,7 @@ internal fun ReplyCardContent(
     card: ReplyCard,
     onDraft: ((String) -> Unit)? = null,
     query: String = "",
+    landing: SearchLanding? = null,
 ) {
     key(card) {
         var answers by rememberSaveable {
@@ -80,108 +83,165 @@ internal fun ReplyCardContent(
             Text(card.title, style = type.titleLarge, fontWeight = FontWeight.SemiBold)
             HorizontalDivider()
             card.blocks.forEachIndexed { index, block ->
-                when (block) {
-                    ReplyBlock.Screen -> {
-                        val open = LocalOpenScreen.current
-                        if (open != null) {
-                            Button(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                                Text(stringResource(R.string.phone_screen))
+                val target = landing?.takeIf { it.block == index }
+                val detailOffset =
+                    if (block is ReplyBlock.Details && target != null) {
+                        (target.range.first - block.label.length - 1).takeIf { it in block.text.indices }
+                    } else {
+                        null
+                    }
+                val requester = remember { BringIntoViewRequester() }
+                LaunchedEffect(target) {
+                    if (target != null && !target.positioned && detailOffset == null) {
+                        androidx.compose.runtime.withFrameNanos { }
+                        requester.bringIntoView()
+                        target.positioned = true
+                    }
+                }
+                Column(Modifier.fillMaxWidth().bringIntoViewRequester(requester)) {
+                    when (block) {
+                        ReplyBlock.Screen -> {
+                            val open = LocalOpenScreen.current
+                            if (open != null) {
+                                Button(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                    Text(stringResource(R.string.phone_screen))
+                                }
                             }
                         }
-                    }
 
-                    is ReplyBlock.Heading -> {
-                        Text(block.text, style = type.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-
-                    is ReplyBlock.Paragraph -> {
-                        Text(block.text, style = type.bodyLarge)
-                    }
-
-                    is ReplyBlock.Fact -> {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(block.label, Modifier.weight(.40f), colors.onSurfaceVariant, style = type.bodyMedium)
-                            Text(block.value, Modifier.weight(.60f), textAlign = TextAlign.End, style = type.bodyMedium)
+                        is ReplyBlock.Heading -> {
+                            Text(block.text, style = type.titleMedium, fontWeight = FontWeight.Bold)
                         }
-                    }
 
-                    is ReplyBlock.Metric -> {
-                        Column {
-                            Text(block.label, color = colors.onSurfaceVariant, style = type.bodyMedium)
-                            Text(block.value, style = type.headlineMedium)
+                        is ReplyBlock.Paragraph -> {
+                            Text(block.text, style = type.bodyLarge)
                         }
-                    }
 
-                    is ReplyBlock.Event -> {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(block.time, Modifier.weight(.32f), style = type.titleMedium)
-                            Box(
-                                Modifier
-                                    .padding(
-                                        top = 8.dp,
-                                    ).size(7.dp)
-                                    .background(colors.onSurfaceVariant, CircleShape),
-                            )
-                            Text(block.text, Modifier.weight(.68f), style = type.bodyLarge)
-                        }
-                    }
-
-                    is ReplyBlock.Details -> {
-                        var expanded by rememberSaveable { mutableStateOf(false) }
-                        val open = expanded || (query.isNotBlank() && block.text.contains(query, ignoreCase = true))
-                        val rotation by animateFloatAsState(if (open) 180f else 0f, Motion.nudge(), label = "details")
-                        val description =
-                            stringResource(
-                                if (open) R.string.analytics_details_expanded else R.string.analytics_details_collapsed,
-                            )
-                        Column {
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .semantics { stateDescription = description }
-                                    .clickable {
-                                        expanded =
-                                            !expanded
-                                    }.heightIn(min = 48.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(block.label, Modifier.weight(1f), style = type.titleMedium)
-                                Icon(Icons.Default.ExpandMore, null, Modifier.graphicsLayer { rotationZ = rotation })
-                            }
-                            AnimatedVisibility(
-                                visible = open,
-                                enter = expandVertically(Motion.nudge()) + fadeIn(Motion.quick()),
-                                exit = shrinkVertically(Motion.nudge()) + fadeOut(Motion.quick()),
-                            ) { Text(block.text, style = type.bodyMedium) }
-                        }
-                    }
-
-                    is ReplyBlock.Bars -> {
-                        ComparisonBars(block)
-                    }
-
-                    is ReplyBlock.Choice -> {
-                        if (onDraft == null) {
-                            Text(block.words().joinToString("\n"))
-                        } else {
-                            ChoiceInput(block, answers[index].orEmpty()) { value ->
-                                answers = answers + (index to value)
+                        is ReplyBlock.Fact -> {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(
+                                    block.label,
+                                    Modifier.weight(.40f),
+                                    colors.onSurfaceVariant,
+                                    style = type.bodyMedium,
+                                )
+                                Text(
+                                    block.value,
+                                    Modifier.weight(.60f),
+                                    textAlign = TextAlign.End,
+                                    style = type.bodyMedium,
+                                )
                             }
                         }
-                    }
 
-                    is ReplyBlock.Field -> {
-                        if (onDraft == null) {
-                            Text(block.words().joinToString("\n"))
-                        } else {
-                            OutlinedTextField(
-                                value = answers[index].orEmpty(),
-                                onValueChange = { if (it.length <= 2000) answers = answers + (index to it) },
-                                label = { Text(block.label) },
-                                shape = MaterialTheme.shapes.large,
-                                modifier = Modifier.fillMaxWidth(),
-                                maxLines = 6,
+                        is ReplyBlock.Metric -> {
+                            Column {
+                                Text(block.label, color = colors.onSurfaceVariant, style = type.bodyMedium)
+                                Text(block.value, style = type.headlineMedium)
+                            }
+                        }
+
+                        is ReplyBlock.Event -> {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(block.time, Modifier.weight(.32f), style = type.titleMedium)
+                                Box(
+                                    Modifier
+                                        .padding(
+                                            top = 8.dp,
+                                        ).size(7.dp)
+                                        .background(colors.onSurfaceVariant, CircleShape),
+                                )
+                                Text(block.text, Modifier.weight(.68f), style = type.bodyLarge)
+                            }
+                        }
+
+                        is ReplyBlock.Details -> {
+                            var expanded by rememberSaveable { mutableStateOf(false) }
+                            LaunchedEffect(target) { if (target != null && !target.positioned) expanded = true }
+                            val open = expanded || (query.isNotBlank() && block.text.contains(query, ignoreCase = true))
+                            val rotation by animateFloatAsState(
+                                if (open) 180f else 0f,
+                                Motion.nudge(),
+                                label = "details",
                             )
+                            val description =
+                                stringResource(
+                                    if (open) {
+                                        R.string.analytics_details_expanded
+                                    } else {
+                                        R.string.analytics_details_collapsed
+                                    },
+                                )
+                            Column {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .semantics { stateDescription = description }
+                                        .clickable { expanded = !expanded }
+                                        .heightIn(min = 48.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(block.label, Modifier.weight(1f), style = type.titleMedium)
+                                    Icon(
+                                        Icons.Default.ExpandMore,
+                                        null,
+                                        Modifier.graphicsLayer { rotationZ = rotation },
+                                    )
+                                }
+                                if (open && target != null && detailOffset != null) {
+                                    val wordRequester = remember { BringIntoViewRequester() }
+                                    var bounds by remember(
+                                        target,
+                                    ) { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+                                    Text(
+                                        block.text,
+                                        Modifier.bringIntoViewRequester(wordRequester),
+                                        style = type.bodyMedium,
+                                        onTextLayout = { bounds = it.getBoundingBox(detailOffset) },
+                                    )
+                                    LaunchedEffect(bounds, target) {
+                                        if (bounds != null && !target.positioned) {
+                                            wordRequester.bringIntoView(bounds)
+                                            target.positioned = true
+                                        }
+                                    }
+                                } else {
+                                    AnimatedVisibility(
+                                        visible = open,
+                                        enter = expandVertically(Motion.nudge()) + fadeIn(Motion.quick()),
+                                        exit = shrinkVertically(Motion.nudge()) + fadeOut(Motion.quick()),
+                                    ) { Text(block.text, style = type.bodyMedium) }
+                                }
+                            }
+                        }
+
+                        is ReplyBlock.Bars -> {
+                            ComparisonBars(block)
+                        }
+
+                        is ReplyBlock.Choice -> {
+                            if (onDraft == null) {
+                                Text(block.words().joinToString("\n"))
+                            } else {
+                                ChoiceInput(block, answers[index].orEmpty()) { value ->
+                                    answers = answers + (index to value)
+                                }
+                            }
+                        }
+
+                        is ReplyBlock.Field -> {
+                            if (onDraft == null) {
+                                Text(block.words().joinToString("\n"))
+                            } else {
+                                OutlinedTextField(
+                                    value = answers[index].orEmpty(),
+                                    onValueChange = { if (it.length <= 2000) answers = answers + (index to it) },
+                                    label = { Text(block.label) },
+                                    shape = MaterialTheme.shapes.large,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    maxLines = 6,
+                                )
+                            }
                         }
                     }
                 }
