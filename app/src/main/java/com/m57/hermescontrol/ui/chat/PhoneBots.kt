@@ -1,24 +1,34 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.m57.hermescontrol.ui.chat
 
 import android.content.res.Configuration
 import android.text.format.DateUtils
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -70,9 +80,9 @@ import com.m57.hermescontrol.ui.common.EmptyState
 import com.m57.hermescontrol.ui.common.ErrorState
 import com.m57.hermescontrol.ui.common.HermesIconButton
 import com.m57.hermescontrol.ui.common.HermesScaffold
-import com.m57.hermescontrol.ui.common.LoadingState
 import com.m57.hermescontrol.ui.profiles.AgentNameDialog
 import com.m57.hermescontrol.ui.profiles.AgentSwitcherViewModel
+import com.m57.hermescontrol.ui.profiles.BotCreation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -126,7 +136,10 @@ internal class PhoneBotsState(
     val bots: List<PhoneBot>,
     val current: PhoneBot,
     val connection: String?,
-    val busy: Boolean,
+    val initialLoad: Boolean,
+    val refreshing: Boolean,
+    val openingProfileId: String?,
+    val creation: BotCreation,
     val failed: Boolean,
     val error: String?,
     val switcher: AgentSwitcherViewModel,
@@ -154,8 +167,9 @@ private fun rememberGatewayBots(
     val active = scope?.activeProfileId ?: AuthManager.DEFAULT_PROFILE_ID
     val switcher: AgentSwitcherViewModel = viewModel(key = "phone-bots-$server")
     val profiles by switcher.agentProfiles.collectAsStateWithLifecycle()
-    val busy by switcher.agentSwitchLoading.collectAsStateWithLifecycle()
-    val creating by switcher.creating.collectAsStateWithLifecycle()
+    val busy by switcher.loadingProfiles.collectAsStateWithLifecycle()
+    val opening by switcher.openingProfileId.collectAsStateWithLifecycle()
+    val creation by switcher.creation.collectAsStateWithLifecycle()
     val failed by switcher.loadFailed.collectAsStateWithLifecycle()
     val error by switcher.switchError.collectAsStateWithLifecycle()
     val variants by AgentDisplayName.mascots.collectAsStateWithLifecycle()
@@ -219,7 +233,18 @@ private fun rememberGatewayBots(
                 AgentDisplayName.resolve(connection, active, names),
                 cat = preferredCat(active, AgentDisplayName.mascotVariant(connection, active, variants)),
             )
-    return PhoneBotsState(bots, current, connection, busy || creating, failed, error, switcher)
+    return PhoneBotsState(
+        bots,
+        current,
+        connection,
+        busy && bots.isEmpty(),
+        busy && bots.isNotEmpty(),
+        opening,
+        creation,
+        failed,
+        error?.let { stringResource(it) },
+        switcher,
+    )
 }
 
 @Composable
@@ -233,6 +258,9 @@ internal fun PhoneBotList() {
     var renaming by rememberSaveable(state.connection) { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val active = state.current.profile.name
+    val canCreate =
+        state.connection != null && !state.initialLoad && !state.refreshing &&
+            state.openingProfileId == null && state.creation == BotCreation.Editing
     LaunchedEffect(opened, active) {
         if (opened != null && opened == active && NavigationController.backStack?.lastOrNull() == PhoneBotsScreen) {
             switcher.consumeOpenedProfile()
@@ -253,62 +281,79 @@ internal fun PhoneBotList() {
         drawerGesturesEnabled = false,
         showConnectionBanner = false,
         onRefresh = switcher::loadAgents,
-        isRefreshing = state.busy && state.bots.isNotEmpty(),
+        isRefreshing = state.refreshing,
         snackbarHost = { SnackbarHost(snackbar) },
         actions = {
             HermesIconButton(
                 Icons.Outlined.Add,
                 stringResource(R.string.phone_bot_new),
                 onClick = { creating = true },
-                enabled = !state.busy && state.connection != null,
+                enabled = canCreate,
                 modifier = Modifier.testTag("phone_bot_new"),
             )
         },
     ) {
-        when {
-            state.busy && state.bots.isEmpty() -> {
-                LoadingState()
+        val page =
+            when {
+                state.bots.isNotEmpty() -> BotPage.Contacts
+                state.initialLoad -> BotPage.Loading
+                state.failed -> BotPage.Error
+                else -> BotPage.Empty
             }
+        Crossfade(page, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "Bots") { target ->
+            when (target) {
+                BotPage.Loading -> {
+                    BotPlaceholders()
+                }
 
-            state.failed -> {
-                ErrorState(stringResource(R.string.phone_bot_load_failed), switcher::loadAgents)
-            }
+                BotPage.Error -> {
+                    ErrorState(stringResource(R.string.phone_bot_load_failed), switcher::loadAgents)
+                }
 
-            state.bots.isEmpty() -> {
-                EmptyState(
-                    title = stringResource(R.string.phone_bots_empty),
-                    actionLabel = stringResource(R.string.phone_bot_new),
-                    onAction = { creating = true },
-                )
-            }
+                BotPage.Empty -> {
+                    EmptyState(
+                        title = stringResource(R.string.phone_bots_empty),
+                        actionLabel = stringResource(R.string.phone_bot_new).takeIf { canCreate },
+                        onAction = if (canCreate) ({ creating = true }) else null,
+                    )
+                }
 
-            else -> {
-                BotContacts(
-                    state.bots,
-                    active,
-                    state.busy,
-                    onSelect = { profile ->
-                        if (profile == active) {
-                            NavigationController.navigateTo(com.m57.hermescontrol.ChatScreen)
-                        } else {
-                            switcher.onAgentSelected(profile)
-                        }
-                    },
-                    onRename = { renaming = it },
-                    activeState =
-                        when {
-                            !chatState.isConnected -> MascotState.Offline
-                            chatState.isAgentTyping -> MascotState.Working
-                            else -> MascotState.Still
-                        },
-                )
+                BotPage.Contacts -> {
+                    BotContacts(
+                        state.bots,
+                        active,
+                        state.openingProfileId,
+                        onRetry = if (state.failed) switcher::loadAgents else null,
+                        onSelect = switcher::onAgentSelected,
+                        onRename = { renaming = it },
+                        activeState =
+                            when {
+                                !chatState.isConnected -> MascotState.Offline
+                                chatState.isAgentTyping -> MascotState.Working
+                                else -> MascotState.Still
+                            },
+                    )
+                }
             }
         }
     }
     renaming?.let { AgentNameDialog(state.connection, it, onDismiss = { renaming = null }) }
-    if (creating) {
+    if (state.creation is BotCreation.OpenFailed) {
+        val back = {
+            switcher.dismissCreation()
+            creating = false
+        }
+        AlertDialog(
+            onDismissRequest = back,
+            title = { Text(stringResource(R.string.phone_bot_created_failed)) },
+            confirmButton = {
+                TextButton(onClick = switcher::retryOpening) { Text(stringResource(R.string.phone_bot_retry_open)) }
+            },
+            dismissButton = { TextButton(onClick = back) { Text(stringResource(R.string.phone_bot_back)) } },
+        )
+    } else if (creating || state.creation != BotCreation.Editing) {
         NewBotDialog(
-            state.busy,
+            state.creation != BotCreation.Editing,
             state.error,
             { switcher.nextBotProfile(it, active) },
             state.bots.map { it.cat },
@@ -341,14 +386,37 @@ internal fun BotPortrait(
     }
 }
 
+private enum class BotPage { Loading, Error, Empty, Contacts }
+
+@Composable
+private fun BotPlaceholders() {
+    val color = MaterialTheme.colorScheme.surfaceContainerHighest
+    Column {
+        repeat(3) {
+            Row(
+                Modifier.fillMaxWidth().height(80.dp).padding(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(48.dp).background(color, CircleShape))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.fillMaxWidth(0.4f).height(16.dp).background(color, CircleShape))
+                    Box(Modifier.fillMaxWidth(0.75f).height(12.dp).background(color, CircleShape))
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BotContacts(
     bots: List<PhoneBot>,
     active: String,
-    busy: Boolean,
+    openingProfileId: String?,
     onSelect: (String) -> Unit,
     onRename: (String) -> Unit,
+    onRetry: (() -> Unit)? = null,
     activeState: MascotState = MascotState.Still,
 ) {
     val now by produceState(System.currentTimeMillis()) {
@@ -360,52 +428,84 @@ private fun BotContacts(
     val largeText = LocalDensity.current.fontScale > 1.3f
     val rename = stringResource(R.string.phone_bot_rename)
     LazyColumn(Modifier.fillMaxSize()) {
+        if (onRetry != null) {
+            item {
+                Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.phone_bot_load_failed), Modifier.weight(1f))
+                    TextButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+                }
+            }
+        }
         items(bots, key = { it.profile.name }) { bot ->
             val profile = bot.profile.name
             val current = profile == active
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .semantics { selected = current }
-                    .combinedClickable(
-                        enabled = !busy,
-                        role = Role.Button,
-                        onLongClickLabel = rename,
-                        onLongClick = { onRename(profile) },
-                    ) { onSelect(profile) }
-                    .heightIn(min = 80.dp)
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
-                    .testTag("phone_bot_$profile"),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BotPortrait(bot, 48.dp, if (current) activeState else MascotState.Still)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
+            Column(Modifier.animateItem()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .semantics { selected = current }
+                        .combinedClickable(
+                            enabled = profile != openingProfileId,
+                            role = Role.Button,
+                            onLongClickLabel = rename,
+                            onLongClick = { onRename(profile) },
+                        ) { onSelect(profile) }
+                        .heightIn(min = 80.dp)
+                        .padding(start = 18.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
+                        .testTag("phone_bot_$profile"),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.clearAndSetSemantics {}) {
+                        BotPortrait(bot, 48.dp, if (current) activeState else MascotState.Still)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                bot.name,
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (current) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
+                            if (!largeText) BotTime(bot.snippet, now)
+                        }
                         Text(
-                            bot.name,
-                            Modifier.weight(1f).clearAndSetSemantics {},
-                            style = MaterialTheme.typography.titleMedium,
+                            bot.snippet?.text?.takeIf { it.isNotBlank() }
+                                ?: stringResource(R.string.phone_bot_no_messages),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (current) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
-                        if (!largeText) BotTime(bot.snippet, now)
+                        if (largeText) BotTime(bot.snippet, now)
                     }
-                    Text(
-                        bot.snippet?.text?.takeIf { it.isNotBlank() } ?: stringResource(R.string.phone_bot_no_messages),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (largeText) BotTime(bot.snippet, now)
+                    Box {
+                        var expanded by remember { mutableStateOf(false) }
+                        if (profile == openingProfileId) {
+                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                            }
+                        } else {
+                            HermesIconButton(Icons.Outlined.MoreVert, rename, { expanded = true }, Modifier.size(48.dp))
+                        }
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text(rename) },
+                                onClick = {
+                                    expanded = false
+                                    onRename(profile)
+                                },
+                            )
+                        }
+                    }
                 }
+                HorizontalDivider(Modifier.padding(start = 80.dp), thickness = Dp.Hairline)
             }
-            HorizontalDivider(Modifier.padding(start = 80.dp), thickness = Dp.Hairline)
         }
     }
 }
@@ -446,7 +546,7 @@ internal fun NewBotDialog(
     val (cat, variant) = newBotCat(profileFor(name.trim()), shuffles, taken)
     val submit: () -> Unit = { if (!busy && name.isNotBlank()) onCreate(name.trim(), variant) }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(R.string.phone_bot_new)) },
         text = {
             Column {
@@ -495,7 +595,7 @@ internal fun NewBotDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.phone_cancel)) }
+            TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.phone_cancel)) }
         },
     )
 }
@@ -533,7 +633,7 @@ private fun PhoneBotsPreview() {
                     HermesIconButton(Icons.Outlined.Add, stringResource(R.string.phone_bot_new), {})
                 },
             ) {
-                BotContacts(listOf(work, personal, PhoneBot(ProfileInfo("books"), "Books")), "work", false, {}, {})
+                BotContacts(listOf(work, personal, PhoneBot(ProfileInfo("books"), "Books")), "work", null, {}, {})
             }
         }
     }
