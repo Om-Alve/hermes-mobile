@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 
 /**
  * Owns all chat scroll behavior (issue #682):
@@ -144,14 +145,35 @@ class ChatScrollController(
         val newMessages = (messageCount - lastMessageCount).coerceAtLeast(0)
         lastMessageCount = messageCount
         lastTailKey = tailKey
-        if (!isFollowingBottom) pendingCount += newMessages
+        if (isFollowingBottom) {
+            // Pin instantly so rapid streamed tokens don't queue competing animations.
+            // The layout observer above corrects any gap left by late growth.
+            launchScroll { scrollToBottomAwaitingLayout() }
+        } else {
+            pendingCount += newMessages
+        }
+    }
+
+    /**
+     * Scroll to the true bottom after Compose lays out newly added items, so
+     * layoutInfo.totalItemsCount reflects the new tail rather than the old one.
+     */
+    private suspend fun scrollToBottomAwaitingLayout(animated: Boolean = false) {
+        // Yield twice: first for recomposition, second for layout.
+        yield()
+        yield()
+        listState.scrollToBottom(animated = animated)
+        if (!listState.isAtBottom(bottomPixelTolerance)) {
+            yield()
+            listState.scrollToBottom(animated = animated)
+        }
     }
 
     /** Force-follow to the bottom (session switch / explicit send). Clears unread. */
     fun jumpToBottom(animated: Boolean = false) {
         pendingCount = 0
         isFollowingBottom = true
-        launchScroll { listState.scrollToBottom(animated) }
+        launchScroll { scrollToBottomAwaitingLayout(animated = animated) }
     }
 
     /** An explicit history gesture must not be undone by a short list's bottom-follow. */
