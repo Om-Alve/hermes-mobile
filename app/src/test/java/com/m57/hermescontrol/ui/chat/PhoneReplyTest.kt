@@ -1,5 +1,6 @@
 package com.m57.hermescontrol.ui.chat
 
+import com.m57.hermescontrol.data.ws.phoneApiText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -9,6 +10,46 @@ class PhoneReplyTest {
     private val option = """{"type":"choice","label":"Seat","options":["Window","Aisle"]}"""
 
     private fun panel(block: String) = "```hermes-ui\n" + """{"title":"Preferences","blocks":[$block]}""" + "\n```"
+
+    @Test
+    fun flightTableRemainsProseAndEachNewPromptCarriesTheFormat() {
+        val table = "**Lowest fare**\n\n| Depart | Arrive |\n|---|---|\n| 08:00 | 10:00 |"
+        assertEquals(listOf(ReplyPart.Prose(table)), replyParts(table))
+        val prompt = "Recommend flights"
+        val sent = requireNotNull(prompt.phoneApiText())
+        assertTrue(replyParts(sent).last() is ReplyPart.Panel)
+        assertTrue(sent.startsWith(prompt))
+        assertNull(sent.phoneApiText())
+        assertNull("/reset".phoneApiText())
+        assertNull(panel(option).phoneApiText())
+    }
+
+    @Test
+    fun recognizesIndentedAttributedAndGenericJsonPanelsWithQuotedChartValues() {
+        val source = panel("""{"type":"bars","points":[{"label":"Fare","value":"120.50"}]}""")
+        for (tag in listOf("hermes-ui   ", "hermes-ui {#fare}", "hermes-ui{.card}", "json")) {
+            val body = source.replace("hermes-ui", tag).prependIndent("  ")
+            val card = (replyParts(body).single() as ReplyPart.Panel).card
+            assertEquals(120.5, (card.blocks.single() as ReplyBlock.Bars).points.single().value, 0.0)
+            assertEquals("Preferences\nFare\n120.5", searchableReplyText(body))
+        }
+    }
+
+    @Test
+    fun ordinaryJsonUnknownTagsAndExcessPanelsRemainProse() {
+        val source = panel(option)
+        for (body in listOf(
+            "```json\n{\"blocks\":[$option]}\n```",
+            source.replace("hermes-ui", "hermes-ui-other"),
+            source.replace("hermes-ui", "json").replace("choice", "approve"),
+            "x".repeat(65536) + "\n" + source,
+        )) {
+            assertEquals(listOf(ReplyPart.Prose(body)), replyParts(body))
+        }
+        val parts = replyParts(List(7) { source }.joinToString("\n"))
+        assertEquals(6, parts.count { it is ReplyPart.Panel })
+        assertEquals(ReplyPart.Prose(source), parts.last())
+    }
 
     @Test
     fun streamKeepsEarlierProseAndDoesNotOfferIncompleteInputs() {
